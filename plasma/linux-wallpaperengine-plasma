@@ -14,11 +14,13 @@ fi
 state_dir="${XDG_RUNTIME_DIR:-/tmp}/linux-wallpaperengine-plasma"
 cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/linux-wallpaperengine-plasma"
 
+ffmpeg_bin=ffmpeg
+
 action=${1:-}
 screen=${2:-}
 
 if [ -z "$action" ] || [ -z "$screen" ]; then
-    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] [assets-dir] [volume] | stop <screen>" >&2
+    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] [assets-dir] [volume] | stop <screen> | thumbnail <file-or-folder>" >&2
     exit 2
 fi
 
@@ -47,6 +49,57 @@ stop_engine() {
         [ -d "/proc/$pid" ] && kill -9 "$pid" 2>/dev/null
     fi
     rm -f "$pid_file" "$cmd_file"
+}
+
+find_assets() {
+    if [ -n "${LWE_STEAM_DIR+set}" ]; then
+        set -- "$LWE_STEAM_DIR"
+    else
+        set -- \
+            "$HOME/.steam/steam" \
+            "$HOME/.local/share/Steam" \
+            "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam" \
+            "$HOME/snap/steam/common/.local/share/Steam" \
+            /mnt/*/"Program Files (x86)"/Steam \
+            /run/media/"${USER:-}"/*/"Program Files (x86)"/Steam
+    fi
+
+    for steam in "$@"; do
+        if [ -d "$steam/steamapps/common/wallpaper_engine/assets" ]; then
+            printf '%s' "$steam/steamapps/common/wallpaper_engine/assets"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+thumbnail() {
+    target=$1
+
+    if [ -d "$target" ]; then
+        for name in preview.jpg preview.jpeg preview.png preview.gif; do
+            if [ -f "$target/$name" ]; then
+                printf '%s' "$target/$name"
+                return 0
+            fi
+        done
+        return 1
+    fi
+
+    [ -f "$target" ] || return 1
+
+    hash=$(printf '%s' "$target" | cksum | cut -d' ' -f1)
+    out="$cache_dir/thumbnails/$hash.jpg"
+
+    if [ ! -s "$out" ]; then
+        mkdir -p "$cache_dir/thumbnails" || return 1
+        "$ffmpeg_bin" -v error -ss 1 -i "$target" -frames:v 1 -vf scale=320:-2 -y "$out" 2>/dev/null \
+            || "$ffmpeg_bin" -v error -i "$target" -frames:v 1 -vf scale=320:-2 -y "$out" 2>/dev/null \
+            || return 1
+    fi
+
+    [ -s "$out" ] && printf '%s' "$out"
 }
 
 json_escape() {
@@ -96,6 +149,9 @@ case "$action" in
     stop)
         stop_engine
         ;;
+    thumbnail)
+        thumbnail "$screen"
+        ;;
     start)
         target=${3:-}
         scaling=${4:-default}
@@ -116,6 +172,7 @@ case "$action" in
             set -- "$@" --volume $((volume * 128 / 100))
         fi
         [ "$fps" -gt 0 ] 2>/dev/null && set -- "$@" --fps "$fps"
+        [ -z "$assets" ] && assets=$(find_assets)
         [ -n "$assets" ] && set -- "$@" --assets-dir "$assets"
         set -- "$@" --bg "$folder"
 

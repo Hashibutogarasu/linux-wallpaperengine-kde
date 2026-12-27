@@ -3,28 +3,39 @@ import QtQuick.Controls as QQC2
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import org.kde.kcmutils as KCM
 
-KCM.SimpleKCM {
+ColumnLayout {
     id: page
+
+    property var configDialog
+    property var wallpaperConfiguration: wallpaper.configuration
+    property var parentLayout
 
     property string cfg_Source
     property string cfg_SourceDefault
-    property var cfg_Items: []
-    property var cfg_ItemsDefault: []
+    property list<string> cfg_Items: []
+    property list<string> cfg_ItemsDefault: []
     property string cfg_Scaling
     property string cfg_ScalingDefault
     property bool cfg_Mute
     property bool cfg_MuteDefault
-    property int cfg_Fps
-    property int cfg_FpsDefault
     property int cfg_Volume
     property int cfg_VolumeDefault
+    property int cfg_Fps
+    property int cfg_FpsDefault
     property string cfg_Assets
     property string cfg_AssetsDefault
 
+    signal configurationChanged()
+
     readonly property string domain: "plasma_wallpaper_org.linuxwallpaperengine.kde"
+    readonly property string helper: "linux-wallpaperengine-plasma"
     readonly property var imageSuffixes: ["png", "jpg", "jpeg", "jfif", "bmp"]
+
+    spacing: Kirigami.Units.largeSpacing
+
+    function saveConfig() {
+    }
 
     function isImage(url) {
         return imageSuffixes.indexOf(String(url).split(".").pop().toLowerCase()) !== -1;
@@ -36,7 +47,10 @@ KCM.SimpleKCM {
     }
 
     function addItems(urls) {
-        const items = cfg_Items.slice();
+        const items = [];
+        for (const item of cfg_Items) {
+            items.push(item);
+        }
         for (const url of urls) {
             const text = String(url);
             if (items.indexOf(text) === -1) {
@@ -47,159 +61,176 @@ KCM.SimpleKCM {
         if (urls.length > 0) {
             cfg_Source = String(urls[urls.length - 1]);
         }
+        configurationChanged();
     }
 
     function removeItem(url) {
-        cfg_Items = cfg_Items.filter(item => item !== url);
-        if (cfg_Source === url) {
-            cfg_Source = cfg_Items.length > 0 ? cfg_Items[0] : "";
+        const items = [];
+        for (const item of cfg_Items) {
+            if (item !== url) {
+                items.push(item);
+            }
         }
+        cfg_Items = items;
+        if (cfg_Source === url) {
+            cfg_Source = items.length > 0 ? items[0] : "";
+        }
+        configurationChanged();
     }
 
-    ColumnLayout {
-        spacing: Kirigami.Units.largeSpacing
+    Kirigami.FormLayout {
+        Layout.fillWidth: true
 
-        Kirigami.FormLayout {
-            Layout.fillWidth: true
-
-            QQC2.ComboBox {
-                Kirigami.FormData.label: i18nd(page.domain, "Positioning:")
-                textRole: "text"
-                valueRole: "value"
-                model: [
-                    { text: i18nd(page.domain, "Default"), value: "default" },
-                    { text: i18nd(page.domain, "Scaled and cropped"), value: "fill" },
-                    { text: i18nd(page.domain, "Scaled"), value: "fit" },
-                    { text: i18nd(page.domain, "Stretched"), value: "stretch" },
-                    { text: i18nd(page.domain, "Centered"), value: "center" }
-                ]
-                currentIndex: Math.max(0, indexOfValue(page.cfg_Scaling))
-                onActivated: page.cfg_Scaling = currentValue
+        Component.onCompleted: {
+            if (typeof appearanceRoot !== "undefined") {
+                twinFormLayouts.push(appearanceRoot.parentLayout);
             }
+        }
 
-            QQC2.CheckBox {
-                Kirigami.FormData.label: i18nd(page.domain, "Audio:")
-                text: i18nd(page.domain, "Mute")
-                checked: page.cfg_Mute
-                onToggled: page.cfg_Mute = checked
+        QQC2.ComboBox {
+            Kirigami.FormData.label: i18nd(page.domain, "Positioning:")
+            textRole: "text"
+            valueRole: "value"
+            model: [
+                { text: i18nd(page.domain, "Default"), value: "default" },
+                { text: i18nd(page.domain, "Scaled and cropped"), value: "fill" },
+                { text: i18nd(page.domain, "Scaled"), value: "fit" },
+                { text: i18nd(page.domain, "Stretched"), value: "stretch" },
+                { text: i18nd(page.domain, "Centered"), value: "center" }
+            ]
+            currentIndex: Math.max(0, indexOfValue(page.cfg_Scaling))
+            onActivated: {
+                page.cfg_Scaling = currentValue;
+                page.configurationChanged();
             }
+        }
 
-            RowLayout {
-                Kirigami.FormData.label: i18nd(page.domain, "Volume:")
-                enabled: !page.cfg_Mute
-
-                QQC2.Slider {
-                    from: 0
-                    to: 100
-                    stepSize: 1
-                    value: page.cfg_Volume
-                    onMoved: page.cfg_Volume = Math.round(value)
-                }
-
-                QQC2.Label {
-                    text: page.cfg_Volume + "%"
-                }
-            }
-
-            QQC2.SpinBox {
-                Kirigami.FormData.label: i18nd(page.domain, "Frame rate limit (0 for none):")
-                from: 0
-                to: 240
-                value: page.cfg_Fps
-                onValueModified: page.cfg_Fps = value
-            }
-
-            RowLayout {
-                Kirigami.FormData.label: i18nd(page.domain, "Assets folder:")
-
-                QQC2.TextField {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 18
-                    placeholderText: i18nd(page.domain, "Wallpaper Engine's assets folder (automatic)")
-                    text: page.cfg_Assets
-                    onTextEdited: page.cfg_Assets = text
-                }
-
-                QQC2.Button {
-                    icon.name: "folder-open"
-                    onClicked: assetsDialog.open()
-                }
+        QQC2.CheckBox {
+            Kirigami.FormData.label: i18nd(page.domain, "Audio:")
+            text: i18nd(page.domain, "Mute")
+            checked: page.cfg_Mute
+            onToggled: {
+                page.cfg_Mute = checked;
+                page.configurationChanged();
             }
         }
 
         RowLayout {
-            Layout.alignment: Qt.AlignHCenter
+            Kirigami.FormData.label: i18nd(page.domain, "Volume:")
+            enabled: !page.cfg_Mute
 
-            QQC2.Button {
-                icon.name: "list-add"
-                text: i18nd(page.domain, "Add Image or Video…")
-                onClicked: fileDialog.open()
+            QQC2.Slider {
+                from: 0
+                to: 100
+                stepSize: 1
+                value: page.cfg_Volume
+                onMoved: {
+                    page.cfg_Volume = Math.round(value);
+                    page.configurationChanged();
+                }
             }
 
-            QQC2.Button {
-                icon.name: "folder-add"
-                text: i18nd(page.domain, "Add Wallpaper Engine Folder…")
-                onClicked: folderDialog.open()
+            QQC2.Label {
+                text: page.cfg_Volume + "%"
             }
         }
 
-        GridView {
-            id: grid
-            Layout.fillWidth: true
-            Layout.preferredHeight: Math.max(contentHeight, Kirigami.Units.gridUnit * 8)
-            interactive: false
-            cellWidth: Kirigami.Units.gridUnit * 10
-            cellHeight: Kirigami.Units.gridUnit * 8
-            model: page.cfg_Items
+        QQC2.SpinBox {
+            Kirigami.FormData.label: i18nd(page.domain, "Frame rate limit (0 for none):")
+            from: 0
+            to: 240
+            value: page.cfg_Fps
+            onValueModified: {
+                page.cfg_Fps = value;
+                page.configurationChanged();
+            }
+        }
 
-            delegate: QQC2.ItemDelegate {
-                id: cell
+        RowLayout {
+            Kirigami.FormData.label: i18nd(page.domain, "Assets folder:")
 
-                required property var modelData
+            QQC2.TextField {
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                placeholderText: i18nd(page.domain, "Wallpaper Engine's assets folder (automatic)")
+                text: page.cfg_Assets
+                onTextEdited: {
+                    page.cfg_Assets = text;
+                    page.configurationChanged();
+                }
+            }
 
-                width: grid.cellWidth - Kirigami.Units.smallSpacing
-                height: grid.cellHeight - Kirigami.Units.smallSpacing
-                highlighted: page.cfg_Source === modelData
-                onClicked: page.cfg_Source = modelData
+            QQC2.Button {
+                icon.name: "folder-open"
+                onClicked: assetsDialog.open()
+            }
+        }
+    }
 
-                contentItem: ColumnLayout {
-                    spacing: Kirigami.Units.smallSpacing
+    RowLayout {
+        Layout.alignment: Qt.AlignHCenter
 
-                    Item {
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
+        QQC2.Button {
+            icon.name: "list-add"
+            text: i18nd(page.domain, "Add Image or Video…")
+            onClicked: fileDialog.open()
+        }
 
-                        Image {
-                            anchors.fill: parent
-                            visible: page.isImage(cell.modelData)
-                            source: visible ? cell.modelData : ""
-                            fillMode: Image.PreserveAspectCrop
-                            sourceSize.width: width
-                            asynchronous: true
-                        }
+        QQC2.Button {
+            icon.name: "folder-add"
+            text: i18nd(page.domain, "Add Wallpaper Engine Folder…")
+            onClicked: folderDialog.open()
+        }
+    }
 
-                        Kirigami.Icon {
-                            anchors.centerIn: parent
-                            width: Kirigami.Units.iconSizes.huge
-                            height: width
-                            visible: !page.isImage(cell.modelData)
-                            source: cell.modelData.toLowerCase().indexOf(".") === -1 || cell.modelData.endsWith("/")
-                                ? "folder-video" : "video-x-generic"
-                        }
+    GridView {
+        id: grid
+        Layout.fillWidth: true
+        Layout.preferredHeight: Math.max(contentHeight, Kirigami.Units.gridUnit * 8)
+        interactive: false
+        cellWidth: Kirigami.Units.gridUnit * 10
+        cellHeight: Kirigami.Units.gridUnit * 8
+        model: page.cfg_Items
 
-                        QQC2.ToolButton {
-                            anchors.top: parent.top
-                            anchors.right: parent.right
-                            icon.name: "edit-delete"
-                            onClicked: page.removeItem(cell.modelData)
-                        }
+        delegate: QQC2.ItemDelegate {
+            id: cell
+
+            required property var modelData
+
+            width: grid.cellWidth - Kirigami.Units.smallSpacing
+            height: grid.cellHeight - Kirigami.Units.smallSpacing
+            highlighted: page.cfg_Source === modelData
+            onClicked: {
+                page.cfg_Source = modelData;
+                page.configurationChanged();
+            }
+
+            contentItem: ColumnLayout {
+                spacing: Kirigami.Units.smallSpacing
+
+                Item {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+
+                    Thumbnail {
+                        anchors.fill: parent
+                        helper: page.helper
+                        target: cell.modelData
+                        isImage: page.isImage(cell.modelData)
                     }
 
-                    QQC2.Label {
-                        Layout.fillWidth: true
-                        text: page.fileName(cell.modelData)
-                        elide: Text.ElideMiddle
-                        horizontalAlignment: Text.AlignHCenter
+                    QQC2.ToolButton {
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        icon.name: "edit-delete"
+                        onClicked: page.removeItem(cell.modelData)
                     }
+                }
+
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: page.fileName(cell.modelData)
+                    elide: Text.ElideMiddle
+                    horizontalAlignment: Text.AlignHCenter
                 }
             }
         }
@@ -218,7 +249,10 @@ KCM.SimpleKCM {
     FolderDialog {
         id: assetsDialog
         title: i18nd(page.domain, "Choose Wallpaper Engine's Assets Folder")
-        onAccepted: page.cfg_Assets = String(selectedFolder).replace(/^file:\/\//, "")
+        onAccepted: {
+            page.cfg_Assets = String(selectedFolder).replace(/^file:\/\//, "");
+            page.configurationChanged();
+        }
     }
 
     FolderDialog {

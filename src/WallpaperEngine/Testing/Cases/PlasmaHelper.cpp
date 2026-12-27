@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -22,11 +23,13 @@ using namespace std::chrono_literals;
 
 namespace {
 struct Environment {
-    Environment (const fs::path& runtime, const fs::path& cache) {
+    Environment (const fs::path& runtime, const fs::path& cache, const fs::path& steam) {
 	remember ("XDG_RUNTIME_DIR");
 	remember ("XDG_CACHE_HOME");
+	remember ("LWE_STEAM_DIR");
 	setenv ("XDG_RUNTIME_DIR", runtime.c_str (), 1);
 	setenv ("XDG_CACHE_HOME", cache.c_str (), 1);
+	setenv ("LWE_STEAM_DIR", steam.c_str (), 1);
     }
 
     ~Environment () {
@@ -52,8 +55,17 @@ struct Environment {
 };
 
 struct Helper : WallpaperEngine::Testing::TempDir {
-    Helper () : TempDir ("lwe-plasma-helper"), environment (root / "run", root / "cache") {
+    explicit Helper (bool windowsSteam = false) :
+	TempDir ("lwe-plasma-helper"),
+	environment (root / "run", root / "cache", root / "Program Files (x86)" / "Steam") {
 	fs::create_directories (root / "run");
+
+	if (windowsSteam) {
+	    fs::create_directories (
+		root / "Program Files (x86)" / "Steam" / "steamapps" / "common" / "wallpaper_engine" / "assets"
+	    );
+	}
+
 	fs::create_directories (root / "bin");
 	fs::copy_file (LWE_PLASMA_HELPER, root / "bin" / "linux-wallpaperengine-plasma");
 	fs::permissions (root / "bin" / "linux-wallpaperengine-plasma", fs::perms::owner_all);
@@ -175,6 +187,41 @@ TEST_CASE ("the Plasma helper gives a single video a project folder the engine c
     CHECK_FALSE (fs::is_symlink (folder / "clip.mp4"));
     CHECK (fs::is_regular_file (folder / "clip.mp4"));
     CHECK (readFile (folder / "clip.mp4") == "video");
+}
+
+TEST_CASE ("the Plasma helper finds the assets in a Steam on a mounted Windows partition", "[plasma]") {
+    const Helper helper (true);
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 '' 100");
+
+    CHECK (
+	value (helper.engineArguments (), "--assets-dir")
+	== (helper.root / "Program Files (x86)" / "Steam" / "steamapps" / "common" / "wallpaper_engine" / "assets").string ()
+    );
+}
+
+TEST_CASE ("the Plasma helper leaves the assets to the engine when it finds none", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 '' 100");
+
+    const auto arguments = helper.engineArguments ();
+
+    CHECK (std::find (arguments.begin (), arguments.end (), "--assets-dir") == arguments.end ());
+}
+
+TEST_CASE ("the Plasma helper takes the preview of a project folder as its thumbnail", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "project" / "preview.jpg", "jpeg");
+
+    const auto command = "'" + (helper.root / "bin" / "linux-wallpaperengine-plasma").string () + "' thumbnail '"
+			 + (helper.root / "project").string () + "' >'" + (helper.root / "thumbnail").string () + "'";
+
+    REQUIRE (std::system (command.c_str ()) == 0);
+    CHECK (readFile (helper.root / "thumbnail") == (helper.root / "project" / "preview.jpg").string ());
 }
 
 TEST_CASE ("the Plasma helper hands the assets folder to the engine", "[plasma]") {

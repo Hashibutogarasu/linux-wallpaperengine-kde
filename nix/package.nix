@@ -235,8 +235,12 @@ stdenv.mkDerivation {
     ''}
     ${lib.optionalString (!disableKdeFeatures) ''
       ln -s $out/opt/linux-wallpaperengine-kde/linux-wallpaperengine-plasma $out/bin/linux-wallpaperengine-plasma
-      substituteInPlace $out/share/plasma/wallpapers/org.linuxwallpaperengine.kde/contents/ui/main.qml \
-        --replace-fail '"linux-wallpaperengine-plasma"' '"'$out'/bin/linux-wallpaperengine-plasma"'
+      for qml in main config; do
+        substituteInPlace $out/share/plasma/wallpapers/org.linuxwallpaperengine.kde/contents/ui/$qml.qml \
+          --replace-fail '"linux-wallpaperengine-plasma"' '"'$out'/bin/linux-wallpaperengine-plasma"'
+      done
+      substituteInPlace $out/opt/linux-wallpaperengine-kde/linux-wallpaperengine-plasma \
+        --replace-fail 'ffmpeg_bin=ffmpeg' 'ffmpeg_bin=${lib.getBin ffmpeg}/bin/ffmpeg'
     ''}
     runHook postInstall
   '';
