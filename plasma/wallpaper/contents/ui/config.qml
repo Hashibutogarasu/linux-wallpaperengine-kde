@@ -18,6 +18,10 @@ KCM.SimpleKCM {
     property bool cfg_MuteDefault
     property int cfg_Fps
     property int cfg_FpsDefault
+    property int cfg_Volume
+    property int cfg_VolumeDefault
+    property string cfg_Assets
+    property string cfg_AssetsDefault
 
     readonly property string domain: "plasma_wallpaper_org.linuxwallpaperengine.kde"
     readonly property var imageSuffixes: ["png", "jpg", "jpeg", "jfif", "bmp"]
@@ -80,12 +84,45 @@ KCM.SimpleKCM {
                 onToggled: page.cfg_Mute = checked
             }
 
+            RowLayout {
+                Kirigami.FormData.label: i18nd(page.domain, "Volume:")
+                enabled: !page.cfg_Mute
+
+                QQC2.Slider {
+                    from: 0
+                    to: 100
+                    stepSize: 1
+                    value: page.cfg_Volume
+                    onMoved: page.cfg_Volume = Math.round(value)
+                }
+
+                QQC2.Label {
+                    text: page.cfg_Volume + "%"
+                }
+            }
+
             QQC2.SpinBox {
                 Kirigami.FormData.label: i18nd(page.domain, "Frame rate limit (0 for none):")
                 from: 0
                 to: 240
                 value: page.cfg_Fps
                 onValueModified: page.cfg_Fps = value
+            }
+
+            RowLayout {
+                Kirigami.FormData.label: i18nd(page.domain, "Assets folder:")
+
+                QQC2.TextField {
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                    placeholderText: i18nd(page.domain, "Wallpaper Engine's assets folder (automatic)")
+                    text: page.cfg_Assets
+                    onTextEdited: page.cfg_Assets = text
+                }
+
+                QQC2.Button {
+                    icon.name: "folder-open"
+                    onClicked: assetsDialog.open()
+                }
             }
         }
 
@@ -176,6 +213,12 @@ KCM.SimpleKCM {
             i18nd(page.domain, "Images and videos (*.png *.jpg *.jpeg *.jfif *.bmp *.gif *.mp4 *.mkv *.webm *.mov *.avi *.m4v *.wmv *.html)")
         ]
         onAccepted: page.addItems(selectedFiles)
+    }
+
+    FolderDialog {
+        id: assetsDialog
+        title: i18nd(page.domain, "Choose Wallpaper Engine's Assets Folder")
+        onAccepted: page.cfg_Assets = String(selectedFolder).replace(/^file:\/\//, "")
     }
 
     FolderDialog {

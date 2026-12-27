@@ -18,7 +18,7 @@ action=${1:-}
 screen=${2:-}
 
 if [ -z "$action" ] || [ -z "$screen" ]; then
-    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] | stop <screen>" >&2
+    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] [assets-dir] [volume] | stop <screen>" >&2
     exit 2
 fi
 
@@ -76,7 +76,10 @@ project_folder() {
     name=$(basename "$target")
 
     mkdir -p "$folder" || return 1
-    ln -sfn "$target" "$folder/$name"
+    if [ -L "$folder/$name" ] || [ ! -f "$folder/$name" ] || ! cmp -s "$target" "$folder/$name"; then
+        rm -f "$folder/$name"
+        ln "$target" "$folder/$name" 2>/dev/null || cp --reflink=auto "$target" "$folder/$name" || return 1
+    fi
 
     {
         printf '{\n'
@@ -98,6 +101,8 @@ case "$action" in
         scaling=${4:-default}
         mute=${5:-false}
         fps=${6:-0}
+        assets=${7:-}
+        volume=${8:-100}
 
         folder=$(project_folder "$target") || {
             echo "not a wallpaper project, image or video: $target" >&2
@@ -105,8 +110,13 @@ case "$action" in
         }
 
         set -- --screen-root "$screen" --scaling "$scaling"
-        [ "$mute" = true ] && set -- "$@" --silent
+        if [ "$mute" = true ]; then
+            set -- "$@" --silent
+        else
+            set -- "$@" --volume $((volume * 128 / 100))
+        fi
         [ "$fps" -gt 0 ] 2>/dev/null && set -- "$@" --fps "$fps"
+        [ -n "$assets" ] && set -- "$@" --assets-dir "$assets"
         set -- "$@" --bg "$folder"
 
         if running_pid >/dev/null && [ "$(cat "$cmd_file" 2>/dev/null)" = "$*" ]; then
@@ -116,7 +126,7 @@ case "$action" in
         stop_engine
 
         printf '%s' "$*" >"$cmd_file"
-        setsid "$engine" "$@" >/dev/null 2>&1 </dev/null &
+        setsid "$engine" "$@" >"$state_dir/$key.log" 2>&1 </dev/null &
         echo $! >"$pid_file"
         ;;
     *)

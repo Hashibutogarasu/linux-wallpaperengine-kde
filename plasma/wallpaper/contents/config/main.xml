@@ -19,7 +19,15 @@
     </entry>
     <entry name="Mute" type="Bool">
       <label>Mute the audio of the wallpaper</label>
-      <default>true</default>
+      <default>false</default>
+    </entry>
+    <entry name="Volume" type="Int">
+      <label>Volume of the wallpaper's audio, 0 to 100</label>
+      <default>100</default>
+    </entry>
+    <entry name="Assets" type="String">
+      <label>Wallpaper Engine's assets folder, empty to let the engine look for it</label>
+      <default></default>
     </entry>
     <entry name="Fps" type="Int">
       <label>Frame rate limit, 0 for none</label>

@@ -1,0 +1,187 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "TestSupport.h"
+#include "WallpaperEngine/Application/ApplicationContext.h"
+
+using Catch::Approx;
+using WallpaperEngine::Application::ApplicationContext;
+using WallpaperEngine::Testing::readFile;
+using WallpaperEngine::Testing::writeFile;
+namespace fs = std::filesystem;
+using namespace std::chrono_literals;
+
+namespace {
+struct Environment {
+    Environment (const fs::path& runtime, const fs::path& cache) {
+	remember ("XDG_RUNTIME_DIR");
+	remember ("XDG_CACHE_HOME");
+	setenv ("XDG_RUNTIME_DIR", runtime.c_str (), 1);
+	setenv ("XDG_CACHE_HOME", cache.c_str (), 1);
+    }
+
+    ~Environment () {
+	for (const auto& [name, value] : saved) {
+	    if (value.empty ()) {
+		unsetenv (name.c_str ());
+	    } else {
+		setenv (name.c_str (), value.c_str (), 1);
+	    }
+	}
+    }
+
+    Environment (const Environment&) = delete;
+    Environment& operator= (const Environment&) = delete;
+
+    void remember (const std::string& name) {
+	const char* value = getenv (name.c_str ());
+
+	saved.emplace_back (name, value == nullptr ? "" : value);
+    }
+
+    std::vector<std::pair<std::string, std::string>> saved;
+};
+
+struct Helper : WallpaperEngine::Testing::TempDir {
+    Helper () : TempDir ("lwe-plasma-helper"), environment (root / "run", root / "cache") {
+	fs::create_directories (root / "run");
+	fs::create_directories (root / "bin");
+	fs::copy_file (LWE_PLASMA_HELPER, root / "bin" / "linux-wallpaperengine-plasma");
+	fs::permissions (root / "bin" / "linux-wallpaperengine-plasma", fs::perms::owner_all);
+
+	writeFile (
+	    root / "bin" / "linux-wallpaperengine",
+	    "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"" + (root / "arguments.tmp").string () + "\"\nmv \"" + (root / "arguments.tmp").string ()
+		+ "\" \"" + (root / "arguments").string () + "\"\n"
+	);
+	fs::permissions (root / "bin" / "linux-wallpaperengine", fs::perms::owner_all);
+    }
+
+    void run (const std::string& arguments) const {
+	fs::remove (root / "arguments");
+
+	const auto command = "'" + (root / "bin" / "linux-wallpaperengine-plasma").string () + "' " + arguments;
+
+	REQUIRE (std::system (command.c_str ()) == 0);
+
+	for (int attempt = 0; attempt < 100 && !fs::exists (root / "arguments"); ++attempt) {
+	    std::this_thread::sleep_for (50ms);
+	}
+
+	REQUIRE (fs::exists (root / "arguments"));
+    }
+
+    [[nodiscard]] std::vector<std::string> engineArguments () const {
+	std::vector<std::string> result;
+	std::istringstream lines (readFile (root / "arguments"));
+
+	for (std::string line; std::getline (lines, line);) {
+	    result.push_back (line);
+	}
+
+	return result;
+    }
+
+    Environment environment;
+};
+
+struct Parsed {
+    explicit Parsed (const std::vector<std::string>& arguments) : storage { "linux-wallpaperengine" } {
+	storage.insert (storage.end (), arguments.begin (), arguments.end ());
+
+	for (auto& argument : storage) {
+	    argv.push_back (argument.data ());
+	}
+
+	context = std::make_unique<ApplicationContext> (static_cast<int> (argv.size ()), argv.data ());
+	context->loadSettingsFromArgv ();
+    }
+
+    [[nodiscard]] double mpvVolume () const {
+	const auto& audio = context->settings.audio;
+
+	return audio.enabled ? audio.volume * 100.0 / 128.0 : 0.0;
+    }
+
+    std::vector<std::string> storage;
+    std::vector<char*> argv;
+    std::unique_ptr<ApplicationContext> context;
+};
+
+std::string value (const std::vector<std::string>& arguments, const std::string& flag) {
+    for (size_t index = 0; index + 1 < arguments.size (); ++index) {
+	if (arguments[index] == flag) {
+	    return arguments[index + 1];
+	}
+    }
+
+    return {};
+}
+}
+
+TEST_CASE ("the Plasma helper starts a video at the full volume the plugin asks for", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip with space.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip with space.mp4").string () + "' fill false 0 /lwe/assets 100");
+
+    const auto arguments = helper.engineArguments ();
+    const Parsed parsed (arguments);
+
+    CHECK (value (arguments, "--screen-root") == "eDP-1");
+    CHECK (parsed.context->settings.audio.enabled);
+    CHECK (parsed.mpvVolume () == Approx (100.0));
+}
+
+TEST_CASE ("the Plasma helper scales the volume of the plugin to the engine's range", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 /lwe/assets 50");
+
+    CHECK (Parsed (helper.engineArguments ()).mpvVolume () == Approx (50.0).margin (1.0));
+}
+
+TEST_CASE ("the Plasma helper mutes the wallpaper only when asked to", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill true 0 /lwe/assets 100");
+
+    const Parsed parsed (helper.engineArguments ());
+
+    CHECK_FALSE (parsed.context->settings.audio.enabled);
+    CHECK (parsed.mpvVolume () == Approx (0.0));
+}
+
+TEST_CASE ("the Plasma helper gives a single video a project folder the engine can read it from", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 /lwe/assets 100");
+
+    const fs::path folder = value (helper.engineArguments (), "--bg");
+
+    REQUIRE (fs::exists (folder / "project.json"));
+    CHECK_FALSE (fs::is_symlink (folder / "clip.mp4"));
+    CHECK (fs::is_regular_file (folder / "clip.mp4"));
+    CHECK (readFile (folder / "clip.mp4") == "video");
+}
+
+TEST_CASE ("the Plasma helper hands the assets folder to the engine", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 '/lwe/assets folder' 100");
+
+    CHECK (value (helper.engineArguments (), "--assets-dir") == "/lwe/assets folder");
+}
