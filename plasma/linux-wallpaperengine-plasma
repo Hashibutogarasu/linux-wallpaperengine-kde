@@ -1,0 +1,126 @@
+#!/bin/sh
+
+set -u
+
+self=$(readlink -f "$0")
+here=$(dirname "$self")
+
+if [ -x "$here/linux-wallpaperengine" ]; then
+    engine="$here/linux-wallpaperengine"
+else
+    engine=linux-wallpaperengine
+fi
+
+state_dir="${XDG_RUNTIME_DIR:-/tmp}/linux-wallpaperengine-plasma"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/linux-wallpaperengine-plasma"
+
+action=${1:-}
+screen=${2:-}
+
+if [ -z "$action" ] || [ -z "$screen" ]; then
+    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] | stop <screen>" >&2
+    exit 2
+fi
+
+key=$(printf '%s' "$screen" | tr -c 'A-Za-z0-9._-' '_')
+pid_file="$state_dir/$key.pid"
+cmd_file="$state_dir/$key.cmd"
+
+mkdir -p "$state_dir"
+
+running_pid() {
+    [ -f "$pid_file" ] || return 1
+    pid=$(cat "$pid_file" 2>/dev/null)
+    [ -n "$pid" ] && [ -d "/proc/$pid" ] || return 1
+    tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q linux-wallpaperengine || return 1
+    printf '%s' "$pid"
+}
+
+stop_engine() {
+    if pid=$(running_pid); then
+        kill "$pid" 2>/dev/null
+        i=0
+        while [ -d "/proc/$pid" ] && [ "$i" -lt 50 ]; do
+            sleep 0.1
+            i=$((i + 1))
+        done
+        [ -d "/proc/$pid" ] && kill -9 "$pid" 2>/dev/null
+    fi
+    rm -f "$pid_file" "$cmd_file"
+}
+
+json_escape() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+project_folder() {
+    target=$1
+
+    if [ -d "$target" ]; then
+        printf '%s' "$target"
+        return 0
+    fi
+
+    [ -f "$target" ] || return 1
+
+    case "$(printf '%s' "$target" | tr 'A-Z' 'a-z')" in
+        *.mp4 | *.mkv | *.webm | *.mov | *.avi | *.m4v | *.wmv) type=video ;;
+        *.png | *.jpg | *.jpeg | *.jfif | *.bmp) type=image ;;
+        *.gif) type=scene ;;
+        *.html) type=web ;;
+        *) return 1 ;;
+    esac
+
+    hash=$(printf '%s' "$target" | cksum | cut -d' ' -f1)
+    folder="$cache_dir/$hash"
+    name=$(basename "$target")
+
+    mkdir -p "$folder" || return 1
+    ln -sfn "$target" "$folder/$name"
+
+    {
+        printf '{\n'
+        printf '  "file": "%s",\n' "$(json_escape "$name")"
+        printf '  "title": "%s",\n' "$(json_escape "$name")"
+        printf '  "type": "%s"\n' "$type"
+        printf '}\n'
+    } >"$folder/project.json"
+
+    printf '%s' "$folder"
+}
+
+case "$action" in
+    stop)
+        stop_engine
+        ;;
+    start)
+        target=${3:-}
+        scaling=${4:-default}
+        mute=${5:-false}
+        fps=${6:-0}
+
+        folder=$(project_folder "$target") || {
+            echo "not a wallpaper project, image or video: $target" >&2
+            exit 1
+        }
+
+        set -- --screen-root "$screen" --scaling "$scaling"
+        [ "$mute" = true ] && set -- "$@" --silent
+        [ "$fps" -gt 0 ] 2>/dev/null && set -- "$@" --fps "$fps"
+        set -- "$@" --bg "$folder"
+
+        if running_pid >/dev/null && [ "$(cat "$cmd_file" 2>/dev/null)" = "$*" ]; then
+            exit 0
+        fi
+
+        stop_engine
+
+        printf '%s' "$*" >"$cmd_file"
+        setsid "$engine" "$@" >/dev/null 2>&1 </dev/null &
+        echo $! >"$pid_file"
+        ;;
+    *)
+        echo "unknown action: $action" >&2
+        exit 2
+        ;;
+esac

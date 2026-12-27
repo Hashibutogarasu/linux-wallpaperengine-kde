@@ -1492,6 +1492,10 @@ install(TARGETS kissfft LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 
 install(DIRECTORY resources/icons/hicolor DESTINATION share/icons)
 install(FILES resources/linux-wallpaperengine.desktop DESTINATION share/applications)
+if(KDE_FEATURES_ENABLED)
+    install(PROGRAMS plasma/linux-wallpaperengine-plasma DESTINATION .)
+    install(DIRECTORY plasma/wallpaper/ DESTINATION share/plasma/wallpapers/org.linuxwallpaperengine.kde)
+endif()
 
 install(DIRECTORY ${TARGET_OUTPUT_DIRECTORY}/ DESTINATION . USE_SOURCE_PERMISSIONS
     PATTERN "linux-wallpaperengine" EXCLUDE

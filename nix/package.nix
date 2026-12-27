@@ -233,6 +233,11 @@ stdenv.mkDerivation {
     ${lib.optionalString withEditor ''
       ln -s $out/opt/linux-wallpaperengine-kde/lwe-editor $out/bin/lwe-editor
     ''}
+    ${lib.optionalString (!disableKdeFeatures) ''
+      ln -s $out/opt/linux-wallpaperengine-kde/linux-wallpaperengine-plasma $out/bin/linux-wallpaperengine-plasma
+      substituteInPlace $out/share/plasma/wallpapers/org.linuxwallpaperengine.kde/contents/ui/main.qml \
+        --replace-fail '"linux-wallpaperengine-plasma"' '"'$out'/bin/linux-wallpaperengine-plasma"'
+    ''}
     runHook postInstall
   '';
 
