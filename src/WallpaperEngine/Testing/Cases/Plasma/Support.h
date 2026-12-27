@@ -91,13 +91,24 @@ struct Helper : WallpaperEngine::Testing::TempDir {
 
     void keepRunning () const { writeFile (root / "stay", ""); }
 
-    void writeAppletsrc (const std::string& plugin, const std::string& image) const {
+    void writeAppletsrc (const std::string& plugin, const std::string& image, const std::string& extra = "") const {
 	writeFile (
 	    root / "config" / "plasma-org.kde.plasma.desktop-appletsrc",
 	    "[Containments][1]\nwallpaperplugin=org.kde.image\n\n[Containments][1][Wallpaper][org.kde.image][General]\n"
-	    "Image=file:///elsewhere/other.png\n\n[Containments][2]\nwallpaperplugin="
-		+ plugin + "\n\n[Containments][2][Wallpaper][org.kde.image][General]\nImage=file://" + image + "\n"
+	    "Image=file:///elsewhere/other.png\nFillMode=1\n\n[Containments][2]\nwallpaperplugin="
+		+ plugin + "\n\n[Containments][2][Wallpaper][org.kde.image][General]\nImage=file://" + image + "\n" + extra
 	);
+    }
+
+    [[nodiscard]] std::vector<std::string> backgroundLines () const {
+	std::vector<std::string> result;
+	std::istringstream lines (readFile (state ("background")));
+
+	for (std::string line; std::getline (lines, line);) {
+	    result.push_back (line);
+	}
+
+	return result;
     }
 
     void execute (const std::string& arguments) const {

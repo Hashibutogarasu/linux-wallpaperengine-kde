@@ -93,18 +93,26 @@ user_background() {
             }
             next
         }
-        section ~ /^\[Containments\]\[[0-9]+\]\[Wallpaper\]\[org\.kde\.image\]\[General\]$/ && /^Image=/ {
+        section ~ /^\[Containments\]\[[0-9]+\]\[Wallpaper\]\[org\.kde\.image\]\[General\]$/ {
             id = section
             sub(/^\[Containments\]\[/, "", id)
             sub(/\].*$/, "", id)
             value = $0
-            sub(/^Image=/, "", value)
-            image[id] = value
+            if (value ~ /^Image=/) {
+                sub(/^Image=/, "", value)
+                image[id] = value
+            } else if (value ~ /^FillMode=/) {
+                sub(/^FillMode=/, "", value)
+                fill[id] = value
+            } else if (value ~ /^Color=/) {
+                sub(/^Color=/, "", value)
+                color[id] = value
+            }
         }
         END {
             for (id in ours) {
                 if (image[id] != "") {
-                    print id " " image[id]
+                    print id "\t" (fill[id] != "" ? fill[id] : "-") "\t" (color[id] != "" ? color[id] : "-") "\t" image[id]
                     exit
                 }
             }
@@ -113,8 +121,23 @@ user_background() {
 
     [ -n "$found" ] || return 1
 
-    id=${found%% *}
-    url=${found#* }
+    tab=$(printf '\t')
+    IFS=$tab read -r id fill color url <<EOF
+$found
+EOF
+
+    case "$fill" in
+        0) scale=stretch ;;
+        1) scale=fit ;;
+        6) scale=center ;;
+        *) scale=fill ;;
+    esac
+
+    case "$color" in
+        \#*) hex=${color#\#} ;;
+        *,*) hex=$(IFS=,; set -- $color; printf '%02x%02x%02x' "$1" "$2" "$3") ;;
+        *) hex=- ;;
+    esac
 
     case "$url" in
         file://*) url=${url#file://} ;;
@@ -150,7 +173,7 @@ user_background() {
 
     [ -f "$path" ] || return 1
 
-    printf '%s %s' "$id" "$path"
+    printf '%s\t%s\t%s\t%s' "$id" "$scale" "$hex" "$path"
 }
 
 write_background_file() {
@@ -161,10 +184,17 @@ write_background_file() {
     [ "${1:-}" = fresh ] || remembered=$(cat "$containment_file" 2>/dev/null)
 
     if found=$(user_background "$remembered"); then
-        printf '%s' "${found%% *}" >"$containment_file"
+        tab=$(printf '\t')
+        IFS=$tab read -r background_id background_scale background_color background_path <<EOF
+$found
+EOF
+        printf '%s' "$background_id" >"$containment_file"
 
-        if background_folder=$(project_folder "${found#* }"); then
-            printf '%s\n' "$background_folder" >"$background_file"
+        if background_folder=$(project_folder "$background_path"); then
+            {
+                printf '%s\n%s\n' "$background_folder" "$background_scale"
+                [ "$background_color" = - ] || printf '%s\n' "$background_color"
+            } >"$background_file"
             return 0
         fi
     fi

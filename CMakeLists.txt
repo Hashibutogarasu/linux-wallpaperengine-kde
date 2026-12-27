@@ -1133,7 +1133,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/Plasma/Start.cpp
         src/WallpaperEngine/Testing/Cases/Plasma/Live.cpp
         src/WallpaperEngine/Testing/Cases/Plasma/Background.cpp
-        src/WallpaperEngine/Testing/Cases/BackgroundHandoff.cpp)
+        src/WallpaperEngine/Testing/Cases/BackgroundHandoff.cpp
+        src/WallpaperEngine/Testing/Cases/FirstFrame.cpp)
     target_compile_definitions(tests PRIVATE
         LWE_PLASMA_HELPER="${CMAKE_CURRENT_SOURCE_DIR}/plasma/linux-wallpaperengine-plasma")
 endif()

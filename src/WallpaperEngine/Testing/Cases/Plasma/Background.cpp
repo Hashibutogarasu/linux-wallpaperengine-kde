@@ -19,6 +19,33 @@ TEST_CASE ("the Plasma helper hands the engine the background the user had befor
     CHECK (readFile (project / "project.json").find ("image") != std::string::npos);
 }
 
+TEST_CASE ("the Plasma helper hands the engine how the user had the background fitted", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "pictures" / "bg.png", "png");
+    helper.writeAppletsrc ("org.linuxwallpaperengine.kde", (helper.root / "pictures" / "bg.png").string (), "FillMode=6\nColor=51,102,153\n");
+    helper.play ();
+
+    const auto lines = helper.backgroundLines ();
+
+    REQUIRE (lines.size () == 3);
+    CHECK (lines[1] == "center");
+    CHECK (lines[2] == "336699");
+}
+
+TEST_CASE ("the Plasma helper fits the background like Plasma does when the user never chose a mode", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "pictures" / "bg.png", "png");
+    helper.writeAppletsrc ("org.linuxwallpaperengine.kde", (helper.root / "pictures" / "bg.png").string ());
+    helper.play ();
+
+    const auto lines = helper.backgroundLines ();
+
+    REQUIRE (lines.size () >= 2);
+    CHECK (lines[1] == "fill");
+}
+
 TEST_CASE ("the Plasma helper leaves the background out when the user has none to go back to", "[plasma]") {
     const Helper helper;
 

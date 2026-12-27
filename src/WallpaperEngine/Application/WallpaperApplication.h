@@ -153,7 +153,8 @@ private:
     void updatePlaylists ();
     void checkHotswapRequest ();
     void serviceHandoff ();
-    [[nodiscard]] std::optional<std::string> backgroundProjectPath () const;
+    [[nodiscard]] std::optional<BackgroundSpec> backgroundSpec () const;
+    void styleBackground (const std::string& screen, const BackgroundSpec& spec);
     void showWallpaperOverBackground ();
     void showBackgroundOverWallpaper ();
     void checkPauseFile ();
