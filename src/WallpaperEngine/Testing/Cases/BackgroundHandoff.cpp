@@ -7,12 +7,12 @@ using Action = BackgroundHandoff::Action;
 
 namespace {
 Action frames (BackgroundHandoff& handoff, int count, bool stop, bool settled, bool paused = false) {
-    Action last = Action::None;
+    Action last = Action::Wait;
 
     for (int frame = 0; frame < count; frame++) {
 	const Action action = handoff.next (stop, settled, paused);
 
-	if (action != Action::None) {
+	if (action != Action::Wait) {
 	    return action;
 	}
 
@@ -27,16 +27,16 @@ TEST_CASE ("The wallpaper fades in from the old background once it was shown, an
     BackgroundHandoff handoff (true);
 
     CHECK (handoff.startsWithBackground ());
-    CHECK (frames (handoff, 1, false, true) == Action::None);
+    CHECK (frames (handoff, 1, false, true) == Action::Wait);
     CHECK (frames (handoff, 5, false, true) == Action::ShowWallpaper);
-    CHECK (frames (handoff, 50, false, true) == Action::None);
+    CHECK (frames (handoff, 50, false, true) == Action::Wait);
     CHECK_FALSE (handoff.startsWithBackground ());
 }
 
 TEST_CASE ("The wallpaper does not replace the old background before that is on screen") {
     BackgroundHandoff handoff (true);
 
-    CHECK (frames (handoff, 50, false, false) == Action::None);
+    CHECK (frames (handoff, 50, false, false) == Action::Wait);
     CHECK (frames (handoff, 1, false, true) == Action::ShowWallpaper);
 }
 
@@ -50,7 +50,7 @@ TEST_CASE ("Without an old background the wallpaper simply starts") {
     BackgroundHandoff handoff (false);
 
     CHECK_FALSE (handoff.startsWithBackground ());
-    CHECK (frames (handoff, 50, false, true) == Action::None);
+    CHECK (frames (handoff, 50, false, true) == Action::Wait);
 }
 
 TEST_CASE ("A stop fades out to the background and quits when that is done") {
@@ -59,8 +59,8 @@ TEST_CASE ("A stop fades out to the background and quits when that is done") {
     REQUIRE (frames (handoff, 5, false, true) == Action::ShowWallpaper);
 
     CHECK (handoff.next (true, true, false) == Action::ShowBackground);
-    CHECK (handoff.next (true, false, false) == Action::None);
-    CHECK (handoff.next (true, false, false) == Action::None);
+    CHECK (handoff.next (true, false, false) == Action::Wait);
+    CHECK (handoff.next (true, false, false) == Action::Wait);
     CHECK (handoff.next (true, true, false) == Action::Quit);
 }
 

@@ -1828,7 +1828,7 @@ void WallpaperApplication::serviceHandoff () {
     }
 
     switch (this->m_handoff.next (this->m_stopSignalled, this->m_renderContext->settled (), this->m_isPaused)) {
-	case BackgroundHandoff::Action::None:
+	case BackgroundHandoff::Action::Wait:
 	    return;
 	case BackgroundHandoff::Action::ShowWallpaper:
 	    this->showWallpaperOverBackground ();

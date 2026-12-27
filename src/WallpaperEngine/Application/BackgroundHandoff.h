@@ -3,7 +3,7 @@
 namespace WallpaperEngine::Application {
 class BackgroundHandoff {
 public:
-    enum class Action { None, ShowWallpaper, ShowBackground, Quit };
+    enum class Action { Wait, ShowWallpaper, ShowBackground, Quit };
 
     explicit BackgroundHandoff (bool hasBackground = false, int warmFrames = 2, int leaveFrames = 600);
 

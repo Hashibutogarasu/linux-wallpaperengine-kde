@@ -14,7 +14,7 @@ BackgroundHandoff::Action BackgroundHandoff::next (bool stopRequested, bool sett
 	    }
 
 	    if (paused) {
-		return Action::None;
+		return Action::Wait;
 	    }
 
 	    if (++this->m_frames >= this->m_warmFrames && (settled || this->m_frames >= this->m_leaveFrames)) {
@@ -22,11 +22,11 @@ BackgroundHandoff::Action BackgroundHandoff::next (bool stopRequested, bool sett
 		return Action::ShowWallpaper;
 	    }
 
-	    return Action::None;
+	    return Action::Wait;
 
 	case Phase::Playing:
 	    if (!stopRequested) {
-		return Action::None;
+		return Action::Wait;
 	    }
 
 	    if (!this->m_hasBackground || paused) {
@@ -42,8 +42,8 @@ BackgroundHandoff::Action BackgroundHandoff::next (bool stopRequested, bool sett
 		return Action::Quit;
 	    }
 
-	    return Action::None;
+	    return Action::Wait;
     }
 
-    return Action::None;
+    return Action::Wait;
 }
