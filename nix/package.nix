@@ -29,7 +29,17 @@
   libxkbcommon,
   xorg,
   gmp,
-  nodejs-slim_24,
+  dpkg,
+  openssl,
+  libuv,
+  zstd,
+  brotli,
+  c-ares,
+  nghttp2,
+  sqlite,
+  icu,
+  llhttp,
+  hdrhistogram_c,
   nss,
   nspr,
   cups,
@@ -56,14 +66,76 @@
 }:
 
 let
-  # V8 comes from Node.js's shared library like on the distributions (Arch's AUR libnode is the same build).
-  # nixpkgs only has a static libv8, whose local-exec TLS can't go into our shared library
-  libnode = nodejs-slim_24.overrideAttrs (old: {
+  debianSnapshot = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main";
+  fetchDeb =
+    { name, path, sha256 }:
+    fetchurl {
+      name = "${name}.deb";
+      url = "${debianSnapshot}/${path}";
+      inherit sha256;
+    };
+  libnodeDebs = map fetchDeb [
+    {
+      name = "libnode137";
+      path = "n/nodejs/libnode137_24.24.0+dfsg+~cs24.19.4-2_amd64.deb";
+      sha256 = "6d6fecd002855ca3d49c99367a8454314fcc37041b64e6091890baa60abdad3a";
+    }
+    {
+      name = "libnode-dev";
+      path = "n/nodejs/libnode-dev_24.24.0+dfsg+~cs24.19.4-2_amd64.deb";
+      sha256 = "90ccbfc0cc91b8753519c8ed872df74699c8dbdad8e8e30551385b5baf8ad0d4";
+    }
+    {
+      name = "libada-url0-4";
+      path = "a/ada-url/libada-url0-4_4.1.1+~0.8.0-2+b1_amd64.deb";
+      sha256 = "0ddf3a40d99c9d46847610b3cfe0fe7269b0da0585348359f9feefd186ff724c";
+    }
+    {
+      name = "libsimdjson36";
+      path = "s/simdjson/libsimdjson36_5.1.1-3_amd64.deb";
+      sha256 = "961f278fd5906d5d1292e5246900b3afff5bda4269fc77b0283576c098ca3f34";
+    }
+    {
+      name = "libsimdutf39";
+      path = "s/simdutf/libsimdutf39_9.5.0-2_amd64.deb";
+      sha256 = "2ca61cc373ed7433b8e81415bad928712d5c923a6f0bfe9321b11dfe8e449a44";
+    }
+  ];
+  libnode = stdenv.mkDerivation {
     pname = "libnode";
-    configureFlags = (old.configureFlags or [ ]) ++ [ "--shared" ];
-    doCheck = false;
-    doInstallCheck = false;
-  });
+    version = "24.24.0";
+
+    dontUnpack = true;
+    nativeBuildInputs = [
+      dpkg
+      autoPatchelfHook
+    ];
+    buildInputs = [
+      stdenv.cc.cc.lib
+      openssl
+      libuv
+      zlib
+      zstd
+      brotli
+      c-ares
+      nghttp2
+      sqlite
+      icu
+      llhttp
+      hdrhistogram_c
+    ];
+
+    installPhase = ''
+      runHook preInstall
+      for deb in ${lib.concatStringsSep " " libnodeDebs}; do
+        dpkg-deb -x $deb .
+      done
+      mkdir -p $out/include
+      cp -r usr/include/node $out/include/node
+      cp -r usr/lib/x86_64-linux-gnu $out/lib
+      runHook postInstall
+    '';
+  };
 
   # the web helper links nothing but libcef.so, and ld finds the libraries libcef.so needs only through -rpath-link
   cefLibraries = lib.makeLibraryPath (
