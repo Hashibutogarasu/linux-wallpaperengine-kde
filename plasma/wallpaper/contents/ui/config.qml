@@ -23,6 +23,8 @@ ColumnLayout {
     property int cfg_VolumeDefault
     property bool cfg_Fade
     property bool cfg_FadeDefault
+    property bool cfg_LoopCrossfade
+    property bool cfg_LoopCrossfadeDefault
     property int cfg_Fps
     property int cfg_FpsDefault
     property string cfg_Assets
@@ -143,6 +145,15 @@ ColumnLayout {
             checked: page.cfg_Fade
             onToggled: {
                 page.cfg_Fade = checked;
+                page.configurationChanged();
+            }
+        }
+
+        QQC2.CheckBox {
+            text: i18nd(page.domain, "Crossfade at the loop point")
+            checked: page.cfg_LoopCrossfade
+            onToggled: {
+                page.cfg_LoopCrossfade = checked;
                 page.configurationChanged();
             }
         }

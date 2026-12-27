@@ -289,6 +289,10 @@ The background can be a Steam Workshop ID (`1845706469`) or a path to a backgrou
 | `--volume <val>` | Set audio volume |
 | `--automute` | Mute when other apps play audio |
 | `--noautomute` | Don't mute when other apps play audio (default) |
+| `--audio-fade`, `--no-audio-fade` | Fade a video wallpaper's audio out when the wallpaper pauses and back in when it resumes, and ramp a volume or mute change with a sine curve instead of jumping (default on) |
+| `--audio-fade-duration <ms>` | Length of those fades, default 300 |
+| `--loop-crossfade`, `--no-loop-crossfade` | Crossfade a looping video wallpaper where it ends and starts again: the audio fades out before the end and in after the restart, and the last picture dissolves into the first (default off) |
+| `--loop-crossfade-duration <ms>` | Length of the loop crossfade, default 1000, at most a quarter of the loop |
 | `--no-audio-processing` | Disable audio reactive features |
 | `--fps <val>` | Limit frame rate |
 | `--window <XxYxWxH>` | Run in windowed mode with custom size/position |

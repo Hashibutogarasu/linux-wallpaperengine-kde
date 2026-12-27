@@ -1032,6 +1032,23 @@ void ApplicationContext::addAudioArguments (argparse::ArgumentParser& program) {
 	    this->settings.audio.fade.durationMs = std::max (parseIntValue ("--audio-fade-duration", value), 0);
 	});
 
+    audioGroup.add_argument ("--loop-crossfade")
+	.help ("Crossfades a video wallpaper's audio and picture where it loops, from its end into its start")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.audio.loopCrossfade.enabled = true; });
+
+    audioGroup.add_argument ("--no-loop-crossfade")
+	.help ("Loops a video wallpaper with a hard cut (default)")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.audio.loopCrossfade.enabled = false; });
+
+    audioGroup.add_argument ("--loop-crossfade-duration")
+	.help ("Length of the loop crossfade in milliseconds (default 1000)")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.audio.loopCrossfade.durationMs
+		= std::max (parseIntValue ("--loop-crossfade-duration", value), 0);
+	});
+
     audioGroup.add_argument ("--no-audio-processing")
 	.help ("Disables audio processing for backgrounds")
 	.flag ()

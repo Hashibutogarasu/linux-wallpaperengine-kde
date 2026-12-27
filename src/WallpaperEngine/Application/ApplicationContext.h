@@ -291,6 +291,11 @@ public:
 		bool enabled;
 		int durationMs;
 	    } fade;
+
+	    struct {
+		bool enabled;
+		int durationMs;
+	    } loopCrossfade;
 	} audio;
 
 	struct {
@@ -428,6 +433,10 @@ public:
             .fade = {
                 .enabled = true,
                 .durationMs = 300,
+            },
+            .loopCrossfade = {
+                .enabled = false,
+                .durationMs = 1000,
             },
         },
         .leds = {

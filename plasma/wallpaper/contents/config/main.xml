@@ -29,6 +29,10 @@
       <label>Fade the audio out and in when the wallpaper pauses and resumes</label>
       <default>true</default>
     </entry>
+    <entry name="LoopCrossfade" type="Bool">
+      <label>Crossfade the audio and the picture where the video loops</label>
+      <default>false</default>
+    </entry>
     <entry name="Assets" type="String">
       <label>Wallpaper Engine's assets folder, empty to let the engine look for it</label>
       <default></default>

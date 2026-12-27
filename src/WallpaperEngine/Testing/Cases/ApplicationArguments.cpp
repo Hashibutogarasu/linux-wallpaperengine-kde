@@ -401,6 +401,12 @@ TEST_CASE ("The web host helper arguments are checked") {
     refuses ({ "--web-host-height", "x", "/lwe/a" }, "Invalid --web-host-height value: x");
 }
 
+TEST_CASE ("The loop crossfade is off until it is asked for") {
+    CHECK_FALSE (parse ({ "/lwe/a" }).audio ().loopCrossfade.enabled);
+    CHECK (parse ({ "--loop-crossfade", "/lwe/a" }).audio ().loopCrossfade.enabled);
+    CHECK_FALSE (parse ({ "--loop-crossfade", "--no-loop-crossfade", "/lwe/a" }).audio ().loopCrossfade.enabled);
+}
+
 TEST_CASE ("Audio options beyond the volume") {
     const auto parsed = parse (
 	{ "--no-audio-processing", "--audio-screen", "DP-2", "--ambient-volume", "200", "--hrtf", "on", "/lwe/a" }

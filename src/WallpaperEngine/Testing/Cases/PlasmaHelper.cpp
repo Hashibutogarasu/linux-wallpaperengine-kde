@@ -73,9 +73,33 @@ struct Helper : WallpaperEngine::Testing::TempDir {
 	writeFile (
 	    root / "bin" / "linux-wallpaperengine",
 	    "#!/bin/sh\nprintf '%s\\n' \"$@\" >\"" + (root / "arguments.tmp").string () + "\"\nmv \"" + (root / "arguments.tmp").string ()
-		+ "\" \"" + (root / "arguments").string () + "\"\n"
+		+ "\" \"" + (root / "arguments").string () + "\"\nif [ -e \"" + (root / "stay").string ()
+		+ "\" ]; then\n    trap 'echo usr1 >>\"" + (root / "signals").string ()
+		+ "\"' USR1\n    while :; do sleep 0.1; done\nfi\n"
 	);
 	fs::permissions (root / "bin" / "linux-wallpaperengine", fs::perms::owner_all);
+    }
+
+    ~Helper () {
+	const auto command = "'" + (root / "bin" / "linux-wallpaperengine-plasma").string () + "' stop eDP-1";
+
+	std::system (command.c_str ());
+    }
+
+    void keepRunning () const { writeFile (root / "stay", ""); }
+
+    [[nodiscard]] bool restarted () const { return fs::exists (root / "arguments"); }
+
+    [[nodiscard]] std::string signals () const {
+	for (int attempt = 0; attempt < 100 && !fs::exists (root / "signals"); ++attempt) {
+	    std::this_thread::sleep_for (50ms);
+	}
+
+	return fs::exists (root / "signals") ? readFile (root / "signals") : std::string ();
+    }
+
+    [[nodiscard]] std::string control () const {
+	return readFile (root / "run" / "linux-wallpaperengine-plasma" / "eDP-1.control");
     }
 
     void run (const std::string& arguments) const {
@@ -90,6 +114,14 @@ struct Helper : WallpaperEngine::Testing::TempDir {
 	}
 
 	REQUIRE (fs::exists (root / "arguments"));
+    }
+
+    void adjust (const std::string& arguments) const {
+	fs::remove (root / "arguments");
+
+	const auto command = "'" + (root / "bin" / "linux-wallpaperengine-plasma").string () + "' " + arguments;
+
+	REQUIRE (std::system (command.c_str ()) == 0);
     }
 
     [[nodiscard]] std::vector<std::string> engineArguments () const {
@@ -171,8 +203,56 @@ TEST_CASE ("the Plasma helper mutes the wallpaper only when asked to", "[plasma]
 
     const Parsed parsed (helper.engineArguments ());
 
-    CHECK_FALSE (parsed.context->settings.audio.enabled);
+    CHECK (parsed.context->settings.audio.enabled);
     CHECK (parsed.mpvVolume () == Approx (0.0));
+}
+
+TEST_CASE ("the Plasma helper changes the volume and the mute of a running engine without restarting it", "[plasma]") {
+    const Helper helper;
+
+    helper.keepRunning ();
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+
+    const auto start = "start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill ";
+
+    helper.run (start + "false 0 /lwe/assets 100 true false");
+
+    const auto pid = readFile (helper.root / "run" / "linux-wallpaperengine-plasma" / "eDP-1.pid");
+
+    helper.adjust (start + "true 0 /lwe/assets 100 true false");
+
+    CHECK_FALSE (helper.restarted ());
+    CHECK (helper.signals () == "usr1\n");
+    CHECK (helper.control () == "volume=0\n");
+    CHECK (readFile (helper.root / "run" / "linux-wallpaperengine-plasma" / "eDP-1.pid") == pid);
+}
+
+TEST_CASE ("the Plasma helper restarts the engine when a setting that cannot change live changes", "[plasma]") {
+    const Helper helper;
+
+    helper.keepRunning ();
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+
+    const auto start = "start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill ";
+
+    helper.run (start + "false 0 /lwe/assets 100 true false");
+    helper.run (start + "false 0 /lwe/assets 100 false false");
+
+    CHECK_FALSE (Parsed (helper.engineArguments ()).context->settings.audio.fade.enabled);
+}
+
+TEST_CASE ("the Plasma helper turns the loop crossfade on only when the plugin asks for it", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+
+    const auto start = "start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 /lwe/assets 100 true ";
+
+    helper.run (start + "true");
+    CHECK (Parsed (helper.engineArguments ()).context->settings.audio.loopCrossfade.enabled);
+
+    helper.run (start + "false");
+    CHECK_FALSE (Parsed (helper.engineArguments ()).context->settings.audio.loopCrossfade.enabled);
 }
 
 TEST_CASE ("the Plasma helper gives a single video a project folder the engine can read it from", "[plasma]") {

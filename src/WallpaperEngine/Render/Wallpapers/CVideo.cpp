@@ -340,6 +340,7 @@ void CVideo::setVolume (double volume) {
 void CVideo::applyPlaybackSettings () {
     const auto& settings = this->getContext ().getApp ().getContext ().settings;
     GLPlayer::configureFade (settings.audio.fade.enabled, settings.audio.fade.durationMs);
+    GLPlayer::configureLoopCrossfade (settings.audio.loopCrossfade.enabled, settings.audio.loopCrossfade.durationMs);
     this->setVolume (settings.audio.enabled ? settings.audio.volume * 100.0 / 128.0 : 0.0);
     this->setSpeed (settings.render.playbackSpeed);
 }

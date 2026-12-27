@@ -2,6 +2,10 @@ add_library(lwe-audio-fade STATIC
     AudioFilter.h
     FadeFilter.cpp
     FadeFilter.h
+    LoopCrossfade.cpp
+    LoopCrossfade.h
+    VolumeRamp.cpp
+    VolumeRamp.h
 )
 
 target_include_directories(lwe-audio-fade PUBLIC ${PROJECT_SOURCE_DIR}/src)

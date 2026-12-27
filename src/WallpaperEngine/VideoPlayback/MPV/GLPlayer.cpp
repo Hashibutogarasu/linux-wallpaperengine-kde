@@ -26,6 +26,8 @@ uint64_t GLPlayer::s_frame = 0;
 bool GLPlayer::s_globalPause = false;
 bool GLPlayer::s_fadeEnabled = false;
 int GLPlayer::s_fadeDurationMs = 300;
+bool GLPlayer::s_loopCrossfadeEnabled = false;
+int GLPlayer::s_loopCrossfadeMs = 1000;
 
 // the media engine plays while (+96 + 30) >= frame counter, +96 being the
 // counter at the last transfer
@@ -129,6 +131,7 @@ GLPlayer::GLPlayer (
 GLPlayer::~GLPlayer () {
     s_players.erase (this);
     this->stop ();
+    this->releaseBlendResources ();
 
     if (this->m_doWeOwnFramebuffer) {
 	glDeleteFramebuffers (1, &this->m_fbo);
@@ -183,11 +186,22 @@ void GLPlayer::clearMuted () {
 
 void GLPlayer::setVolume (double volume) {
     this->m_volume = volume;
+
+    if (s_fadeEnabled && this->m_handle != nullptr) {
+	this->m_fadeTick = std::chrono::steady_clock::now ();
+	this->m_volumeRamp.ramp (volume, s_fadeDurationMs);
+    } else {
+	this->m_volumeRamp.jump (volume);
+    }
+
     this->sendVolume ();
 }
 
+double GLPlayer::loopGain () const { return this->m_loopFade.enabled () ? this->m_loopFade.audioGain () : 1.0; }
+
 void GLPlayer::sendVolume () const {
-    this->m_sentVolume = this->m_volume * this->m_fade.gain ();
+    this->m_sentLoopGain = this->loopGain ();
+    this->m_sentVolume = this->m_volumeRamp.value () * this->m_fade.gain () * this->m_sentLoopGain;
 
     if (this->m_handle) {
 	mpv_set_property_async (this->m_handle, 0, "volume", MPV_FORMAT_DOUBLE, &this->m_sentVolume);
@@ -204,13 +218,20 @@ void GLPlayer::configureFade (const bool enabled, const int durationMs) {
 	if (!enabled) {
 	    player->m_fade.fadeIn ();
 	    player->m_fade.reset ();
+	    player->m_volumeRamp.jump (player->m_volume);
 	    player->sendVolume ();
 	}
     }
 }
 
+void GLPlayer::configureLoopCrossfade (const bool enabled, const int durationMs) {
+    s_loopCrossfadeEnabled = enabled;
+    s_loopCrossfadeMs = durationMs;
+}
+
 bool GLPlayer::needsFadeOut () const {
-    return s_fadeEnabled && this->m_handle != nullptr && this->m_audio && !this->m_muted && this->m_volume > 0.0
+    return s_fadeEnabled && this->m_handle != nullptr && this->m_audio && !this->m_muted
+	&& this->m_volumeRamp.value () > 0.0
 	&& !this->m_enginePaused && !this->m_fade.silent ();
 }
 
@@ -270,16 +291,38 @@ void GLPlayer::cancelFadeOut () {
 }
 
 void GLPlayer::tickFade () const {
-    if (this->m_fade.settled ()) {
+    if (this->m_fade.settled () && this->m_volumeRamp.settled () && this->loopGain () == this->m_sentLoopGain) {
 	return;
     }
 
     const auto now = std::chrono::steady_clock::now ();
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds> (now - this->m_fadeTick).count ();
+    const auto step = std::clamp<long long> (elapsed, 1, 100);
 
     this->m_fadeTick = now;
-    this->m_fade.advance (static_cast<std::size_t> (std::clamp<long long> (elapsed, 1, 100)));
+    this->m_fade.advance (static_cast<std::size_t> (step));
+    this->m_volumeRamp.advance (static_cast<int> (step));
     this->sendVolume ();
+}
+
+void GLPlayer::updateLoopCrossfade () const {
+    this->m_loopFade.configure (s_loopCrossfadeEnabled && this->m_loop && this->m_audio, s_loopCrossfadeMs);
+
+    if (!this->m_loopFade.enabled () || !this->m_fileLoaded) {
+	return;
+    }
+
+    const double start = this->m_segments.empty () ? 0.0 : this->m_segments.front ().start;
+    const double end = this->m_segments.empty () || !this->m_segments.back ().end.has_value ()
+	? this->m_duration
+	: *this->m_segments.back ().end;
+
+    this->m_loopFade.setRange (start, end);
+    this->m_loopFade.update (this->m_position);
+
+    if (this->m_loopFade.takeWrap () && this->m_doWeOwnFramebuffer) {
+	this->captureHeldFrame ();
+    }
 }
 
 void GLPlayer::setSpeed (double speed) {
@@ -559,6 +602,7 @@ void GLPlayer::onPropertyChange (const mpv_event& event) const {
 
 void GLPlayer::onFileLoaded () const {
     this->m_fileLoaded = true;
+    this->m_duration = this->getDuration ();
 
     if (this->dropSegmentsPastEnd ()) {
 	const auto [a, b] = abLoopPoints (this->m_segments);
@@ -601,6 +645,221 @@ bool GLPlayer::pumpEvents (double timeout) const {
     }
 
     return restarted;
+}
+
+static constexpr const char* BLEND_VERTEX = R"(#version 330 core
+out vec2 uv;
+void main () {
+    vec2 corner = vec2 ((gl_VertexID & 1) != 0 ? 1.0 : 0.0, (gl_VertexID & 2) != 0 ? 1.0 : 0.0);
+    uv = corner;
+    gl_Position = vec4 (corner * 2.0 - 1.0, 0.0, 1.0);
+})";
+
+static constexpr const char* BLEND_FRAGMENT = R"(#version 330 core
+in vec2 uv;
+uniform sampler2D u_Held;
+uniform float u_Weight;
+out vec4 color;
+void main () {
+    color = vec4 (texture (u_Held, uv).rgb, u_Weight);
+})";
+
+static GLuint compileBlendShader (const GLenum type, const char* source) {
+    const GLuint shader = glCreateShader (type);
+
+    glShaderSource (shader, 1, &source, nullptr);
+    glCompileShader (shader);
+
+    GLint compiled = GL_FALSE;
+
+    glGetShaderiv (shader, GL_COMPILE_STATUS, &compiled);
+
+    if (compiled == GL_TRUE) {
+	return shader;
+    }
+
+    glDeleteShader (shader);
+
+    return GL_NONE;
+}
+
+bool GLPlayer::ensureBlendResources () const {
+    if (this->m_blendFailed) {
+	return false;
+    }
+
+    if (this->m_heldTexture != GL_NONE && this->m_heldWidth == this->m_width && this->m_heldHeight == this->m_height) {
+	return true;
+    }
+
+    GLint previousTexture = 0;
+
+    glGetIntegerv (GL_TEXTURE_BINDING_2D, &previousTexture);
+
+    if (this->m_heldTexture == GL_NONE) {
+	glGenTextures (1, &this->m_heldTexture);
+    }
+
+    glBindTexture (GL_TEXTURE_2D, this->m_heldTexture);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D (
+	GL_TEXTURE_2D, 0, this->m_linearOutput ? GL_RGBA16F : GL_RGBA8, static_cast<GLsizei> (this->m_width),
+	static_cast<GLsizei> (this->m_height), 0, GL_RGBA, this->m_linearOutput ? GL_HALF_FLOAT : GL_UNSIGNED_BYTE,
+	nullptr
+    );
+    glBindTexture (GL_TEXTURE_2D, static_cast<GLuint> (previousTexture));
+
+    this->m_heldWidth = this->m_width;
+    this->m_heldHeight = this->m_height;
+    this->m_hasHeld = false;
+
+    if (this->m_blendProgram != GL_NONE) {
+	return true;
+    }
+
+    const GLuint vertex = compileBlendShader (GL_VERTEX_SHADER, BLEND_VERTEX);
+    const GLuint fragment = compileBlendShader (GL_FRAGMENT_SHADER, BLEND_FRAGMENT);
+
+    if (vertex == GL_NONE || fragment == GL_NONE) {
+	glDeleteShader (vertex);
+	glDeleteShader (fragment);
+	this->m_blendFailed = true;
+	sLog.error ("Cannot build the loop crossfade shader, the picture loops with a cut");
+
+	return false;
+    }
+
+    this->m_blendProgram = glCreateProgram ();
+    glAttachShader (this->m_blendProgram, vertex);
+    glAttachShader (this->m_blendProgram, fragment);
+    glLinkProgram (this->m_blendProgram);
+    glDeleteShader (vertex);
+    glDeleteShader (fragment);
+
+    GLint linked = GL_FALSE;
+
+    glGetProgramiv (this->m_blendProgram, GL_LINK_STATUS, &linked);
+
+    if (linked != GL_TRUE) {
+	glDeleteProgram (this->m_blendProgram);
+	this->m_blendProgram = GL_NONE;
+	this->m_blendFailed = true;
+	sLog.error ("Cannot link the loop crossfade shader, the picture loops with a cut");
+
+	return false;
+    }
+
+    glGenVertexArrays (1, &this->m_blendVao);
+
+    return true;
+}
+
+void GLPlayer::captureHeldFrame () const {
+    if (this->m_fbo == GL_NONE || !this->ensureBlendResources ()) {
+	return;
+    }
+
+    GLint previousTexture = 0;
+    GLint previousRead = 0;
+
+    glGetIntegerv (GL_TEXTURE_BINDING_2D, &previousTexture);
+    glGetIntegerv (GL_READ_FRAMEBUFFER_BINDING, &previousRead);
+
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, this->m_fbo);
+    glBindTexture (GL_TEXTURE_2D, this->m_heldTexture);
+    glCopyTexSubImage2D (
+	GL_TEXTURE_2D, 0, 0, 0, 0, 0, static_cast<GLsizei> (this->m_width), static_cast<GLsizei> (this->m_height)
+    );
+
+    glBindTexture (GL_TEXTURE_2D, static_cast<GLuint> (previousTexture));
+    glBindFramebuffer (GL_READ_FRAMEBUFFER, static_cast<GLuint> (previousRead));
+
+    this->m_hasHeld = true;
+}
+
+void GLPlayer::blendHeldFrame () const {
+    if (!this->m_hasHeld) {
+	return;
+    }
+
+    if (!this->m_loopFade.atStart () || this->m_blendProgram == GL_NONE) {
+	this->m_hasHeld = false;
+	return;
+    }
+
+    GLint program = 0;
+    GLint vao = 0;
+    GLint drawFramebuffer = 0;
+    GLint texture = 0;
+    GLint activeTexture = 0;
+    GLint viewport[4] {};
+    GLint blendSrcRgb = 0;
+    GLint blendDstRgb = 0;
+    GLint blendSrcAlpha = 0;
+    GLint blendDstAlpha = 0;
+    const GLboolean blendEnabled = glIsEnabled (GL_BLEND);
+    const GLboolean scissorEnabled = glIsEnabled (GL_SCISSOR_TEST);
+
+    glGetIntegerv (GL_CURRENT_PROGRAM, &program);
+    glGetIntegerv (GL_VERTEX_ARRAY_BINDING, &vao);
+    glGetIntegerv (GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+    glGetIntegerv (GL_ACTIVE_TEXTURE, &activeTexture);
+    glGetIntegerv (GL_VIEWPORT, viewport);
+    glGetIntegerv (GL_BLEND_SRC_RGB, &blendSrcRgb);
+    glGetIntegerv (GL_BLEND_DST_RGB, &blendDstRgb);
+    glGetIntegerv (GL_BLEND_SRC_ALPHA, &blendSrcAlpha);
+    glGetIntegerv (GL_BLEND_DST_ALPHA, &blendDstAlpha);
+    glActiveTexture (GL_TEXTURE0);
+    glGetIntegerv (GL_TEXTURE_BINDING_2D, &texture);
+
+    glBindFramebuffer (GL_DRAW_FRAMEBUFFER, this->m_fbo);
+    glViewport (0, 0, static_cast<GLsizei> (this->m_width), static_cast<GLsizei> (this->m_height));
+    glDisable (GL_SCISSOR_TEST);
+    glEnable (GL_BLEND);
+    glBlendFuncSeparate (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    glUseProgram (this->m_blendProgram);
+    glUniform1i (glGetUniformLocation (this->m_blendProgram, "u_Held"), 0);
+    glUniform1f (
+	glGetUniformLocation (this->m_blendProgram, "u_Weight"), static_cast<float> (this->m_loopFade.oldFrameWeight ())
+    );
+    glBindTexture (GL_TEXTURE_2D, this->m_heldTexture);
+    glBindVertexArray (this->m_blendVao);
+    glDrawArrays (GL_TRIANGLE_STRIP, 0, 4);
+
+    glBindVertexArray (static_cast<GLuint> (vao));
+    glBindTexture (GL_TEXTURE_2D, static_cast<GLuint> (texture));
+    glActiveTexture (static_cast<GLenum> (activeTexture));
+    glUseProgram (static_cast<GLuint> (program));
+    glBlendFuncSeparate (
+	static_cast<GLenum> (blendSrcRgb), static_cast<GLenum> (blendDstRgb), static_cast<GLenum> (blendSrcAlpha),
+	static_cast<GLenum> (blendDstAlpha)
+    );
+    blendEnabled == GL_TRUE ? glEnable (GL_BLEND) : glDisable (GL_BLEND);
+    scissorEnabled == GL_TRUE ? glEnable (GL_SCISSOR_TEST) : glDisable (GL_SCISSOR_TEST);
+    glViewport (viewport[0], viewport[1], viewport[2], viewport[3]);
+    glBindFramebuffer (GL_DRAW_FRAMEBUFFER, static_cast<GLuint> (drawFramebuffer));
+}
+
+void GLPlayer::releaseBlendResources () const {
+    if (this->m_heldTexture != GL_NONE) {
+	glDeleteTextures (1, &this->m_heldTexture);
+	this->m_heldTexture = GL_NONE;
+    }
+
+    if (this->m_blendProgram != GL_NONE) {
+	glDeleteProgram (this->m_blendProgram);
+	this->m_blendProgram = GL_NONE;
+    }
+
+    if (this->m_blendVao != GL_NONE) {
+	glDeleteVertexArrays (1, &this->m_blendVao);
+	this->m_blendVao = GL_NONE;
+    }
+
+    this->m_hasHeld = false;
 }
 
 bool GLPlayer::frameWanted (uint64_t updateFlags) const {
@@ -702,8 +961,9 @@ void GLPlayer::render () const {
 	}
     }
 
-    this->tickFade ();
     this->pumpEvents (0.0);
+    this->updateLoopCrossfade ();
+    this->tickFade ();
 
     // mpv only hands out its next frame once the update flags were collected, without this playback stalls
     uint64_t updateFlags = mpv_render_context_update (this->m_renderContext);
@@ -764,6 +1024,8 @@ void GLPlayer::render () const {
 	    this->drawQueuedFrames (params);
 	}
 
+	this->blendHeldFrame ();
+
 	return;
     }
 
@@ -771,6 +1033,7 @@ void GLPlayer::render () const {
     const auto start = std::chrono::steady_clock::now ();
     mpv_render_context_render (this->m_renderContext, params);
     resetUnpackState ();
+    this->blendHeldFrame ();
     glFinish ();
     s_statsMillis += std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - start).count ();
 }
@@ -887,6 +1150,8 @@ void GLPlayer::init () {
     this->m_ended = false;
     this->m_skipping = false;
     this->m_position = 0.0;
+    this->m_duration = 0.0;
+    this->m_hasHeld = false;
     this->m_stepOrigin = s_frame;
     this->m_steppedTo = -1.0;
     this->m_handle = mpv_create ();
@@ -958,7 +1223,9 @@ void GLPlayer::init () {
     const auto [loopA, loopB] = abLoopPoints (this->m_segments);
     mpv_set_property_string (this->m_handle, "ab-loop-a", loopA.c_str ());
     mpv_set_property_string (this->m_handle, "ab-loop-b", loopB.c_str ());
-    this->m_sentVolume = this->m_volume * this->m_fade.gain ();
+    this->m_volumeRamp.jump (this->m_volume);
+    this->m_sentLoopGain = this->loopGain ();
+    this->m_sentVolume = this->m_volumeRamp.value () * this->m_fade.gain () * this->m_sentLoopGain;
     mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_sentVolume);
     mpv_set_property (this->m_handle, "speed", MPV_FORMAT_DOUBLE, &this->m_speed);
     this->observePosition ();

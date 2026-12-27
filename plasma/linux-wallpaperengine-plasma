@@ -20,7 +20,7 @@ action=${1:-}
 screen=${2:-}
 
 if [ -z "$action" ] || [ -z "$screen" ]; then
-    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] [assets-dir] [volume] [fade] | stop <screen> | thumbnail <file-or-folder>" >&2
+    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] [assets-dir] [volume] [fade] [loop-crossfade] | stop <screen> | thumbnail <file-or-folder>" >&2
     exit 2
 fi
 
@@ -48,7 +48,7 @@ stop_engine() {
         done
         [ -d "/proc/$pid" ] && kill -9 "$pid" 2>/dev/null
     fi
-    rm -f "$pid_file" "$cmd_file"
+    rm -f "$pid_file" "$cmd_file" "$state_dir/$key.control"
 }
 
 find_assets() {
@@ -160,37 +160,44 @@ case "$action" in
         assets=${7:-}
         volume=${8:-100}
         fade=${9:-true}
+        loop=${10:-false}
 
         folder=$(project_folder "$target") || {
             echo "not a wallpaper project, image or video: $target" >&2
             exit 1
         }
 
-        set -- --screen-root "$screen" --scaling "$scaling"
         if [ "$mute" = true ]; then
-            set -- "$@" --silent
+            level=0
         else
-            set -- "$@" --volume $((volume * 128 / 100))
+            level=$((volume * 128 / 100))
         fi
+
+        control_file="$state_dir/$key.control"
+
+        set -- --screen-root "$screen" --scaling "$scaling" --control-file "$control_file"
         [ "$fps" -gt 0 ] 2>/dev/null && set -- "$@" --fps "$fps"
         if [ "$fade" = true ]; then
             set -- "$@" --audio-fade
         else
             set -- "$@" --no-audio-fade
         fi
+        [ "$loop" = true ] && set -- "$@" --loop-crossfade
 
         [ -z "$assets" ] && assets=$(find_assets)
         [ -n "$assets" ] && set -- "$@" --assets-dir "$assets"
         set -- "$@" --bg "$folder"
 
-        if running_pid >/dev/null && [ "$(cat "$cmd_file" 2>/dev/null)" = "$*" ]; then
+        if pid=$(running_pid) && [ "$(cat "$cmd_file" 2>/dev/null)" = "$*" ]; then
+            printf 'volume=%s\n' "$level" >"$control_file"
+            kill -USR1 "$pid" 2>/dev/null
             exit 0
         fi
 
         stop_engine
 
         printf '%s' "$*" >"$cmd_file"
-        setsid "$engine" "$@" >"$state_dir/$key.log" 2>&1 </dev/null &
+        setsid "$engine" "$@" --volume "$level" >"$state_dir/$key.log" 2>&1 </dev/null &
         echo $! >"$pid_file"
         ;;
     *)

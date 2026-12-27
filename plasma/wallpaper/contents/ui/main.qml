@@ -15,6 +15,7 @@ WallpaperItem {
     readonly property string assets: root.configuration.Assets
     readonly property int volume: root.configuration.Volume
     readonly property bool fade: root.configuration.Fade
+    readonly property bool loopCrossfade: root.configuration.LoopCrossfade
 
     function shellQuote(text) {
         return "'" + String(text).replace(/'/g, "'\\''") + "'";
@@ -42,7 +43,8 @@ WallpaperItem {
             String(root.fps),
             shellQuote(localPath(root.assets)),
             String(root.volume),
-            root.fade ? "true" : "false"
+            root.fade ? "true" : "false",
+            root.loopCrossfade ? "true" : "false"
         ].join(" "));
     }
 
@@ -54,6 +56,7 @@ WallpaperItem {
     onAssetsChanged: apply()
     onVolumeChanged: apply()
     onFadeChanged: apply()
+    onLoopCrossfadeChanged: apply()
 
     Component.onCompleted: apply()
     Component.onDestruction: runner.run(root.helper + " stop " + shellQuote(root.screenName))
