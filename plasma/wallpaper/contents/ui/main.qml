@@ -30,6 +30,7 @@ WallpaperItem {
         if (root.screenName === "") {
             return;
         }
+        ensureGuard();
         if (root.source === "") {
             runner.run(root.helper + " stop " + shellQuote(root.screenName));
             return;
@@ -46,6 +47,16 @@ WallpaperItem {
             root.fade ? "true" : "false",
             root.loopCrossfade ? "true" : "false"
         ].join(" "));
+    }
+
+    property bool guardStarted: false
+
+    function ensureGuard() {
+        if (root.guardStarted || root.screenName === "") {
+            return;
+        }
+        root.guardStarted = true;
+        guardRunner.connectSource(root.helper + " guard " + shellQuote(root.screenName));
     }
 
     onScreenNameChanged: apply()
@@ -71,6 +82,12 @@ WallpaperItem {
         function run(command) {
             connectSource(command);
         }
+    }
+
+    P5Support.DataSource {
+        id: guardRunner
+        engine: "executable"
+        connectedSources: []
     }
 
     Rectangle {

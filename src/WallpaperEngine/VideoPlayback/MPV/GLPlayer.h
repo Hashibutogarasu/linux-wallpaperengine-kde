@@ -52,6 +52,7 @@ public:
     void setSegments (const VideoSegments& segments);
     void seek (double seconds);
     [[nodiscard]] bool hasEnded () const { return this->m_ended; }
+    [[nodiscard]] bool hasFrame () const { return this->m_hasFrame; }
     [[nodiscard]] bool isPaused () const { return this->m_paused; }
     [[nodiscard]] bool isLooping () const { return this->m_loop; }
     double getDuration () const;

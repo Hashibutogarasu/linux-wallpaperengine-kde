@@ -79,9 +79,10 @@ user_background() {
 
     [ -f "$rc" ] || return 1
 
-    url=$(LC_ALL=C awk -v plugin="org.linuxwallpaperengine.kde" '
+    found=$(LC_ALL=C awk -v plugin="org.linuxwallpaperengine.kde" -v want="${1:-}" '
+        BEGIN { if (want != "") ours[want] = 1 }
         /^\[/ { section = $0; next }
-        section ~ /^\[Containments\]\[[0-9]+\]$/ && /^wallpaperplugin=/ {
+        section ~ /^\[Containments\]\[[0-9]+\]$/ && /^wallpaperplugin=/ && want == "" {
             value = $0
             sub(/^wallpaperplugin=/, "", value)
             if (value == plugin) {
@@ -103,14 +104,17 @@ user_background() {
         END {
             for (id in ours) {
                 if (image[id] != "") {
-                    print image[id]
+                    print id " " image[id]
                     exit
                 }
             }
         }
     ' "$rc")
 
-    [ -n "$url" ] || return 1
+    [ -n "$found" ] || return 1
+
+    id=${found%% *}
+    url=${found#* }
 
     case "$url" in
         file://*) url=${url#file://} ;;
@@ -146,15 +150,23 @@ user_background() {
 
     [ -f "$path" ] || return 1
 
-    printf '%s' "$path"
+    printf '%s %s' "$id" "$path"
 }
 
 write_background_file() {
     background_file="$state_dir/$key.background"
+    containment_file="$state_dir/$key.containment"
+    remembered=""
 
-    if background_image=$(user_background) && background_folder=$(project_folder "$background_image"); then
-        printf '%s\n' "$background_folder" >"$background_file"
-        return 0
+    [ "${1:-}" = fresh ] || remembered=$(cat "$containment_file" 2>/dev/null)
+
+    if found=$(user_background "$remembered"); then
+        printf '%s' "${found%% *}" >"$containment_file"
+
+        if background_folder=$(project_folder "${found#* }"); then
+            printf '%s\n' "$background_folder" >"$background_file"
+            return 0
+        fi
     fi
 
     rm -f "$background_file"
@@ -235,7 +247,19 @@ project_folder() {
 case "$action" in
     stop)
         write_background_file
+        : >"$state_dir/$key.stopping"
         stop_engine
+        rm -f "$state_dir/$key.stopping"
+        ;;
+    guard)
+        exec 3<&0
+        setsid "$self" watch "$screen" <&3 >/dev/null 2>&1 &
+        exec 3<&-
+        exec sleep 2147483647
+        ;;
+    watch)
+        cat >/dev/null
+        "$self" stop "$screen"
         ;;
     thumbnail)
         thumbnail "$screen"
@@ -249,6 +273,15 @@ case "$action" in
         volume=${8:-100}
         fade=${9:-true}
         loop=${10:-false}
+
+        if [ -e "$state_dir/$key.stopping" ]; then
+            i=0
+            while pid=$(running_pid) && [ "$i" -lt 100 ]; do
+                sleep 0.1
+                i=$((i + 1))
+            done
+            rm -f "$state_dir/$key.stopping"
+        fi
 
         folder=$(project_folder "$target") || {
             echo "not a wallpaper project, image or video: $target" >&2
@@ -271,7 +304,7 @@ case "$action" in
             set -- "$@" --no-audio-fade
         fi
         [ "$loop" = true ] && set -- "$@" --loop-crossfade
-        write_background_file && set -- "$@" --background-file "$state_dir/$key.background"
+        write_background_file fresh && set -- "$@" --background-file "$state_dir/$key.background"
 
         [ -z "$assets" ] && assets=$(find_assets)
         [ -n "$assets" ] && set -- "$@" --assets-dir "$assets"

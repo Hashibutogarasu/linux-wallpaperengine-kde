@@ -336,7 +336,12 @@ void CVideo::setVolume (double volume) {
     }
 }
 
-// --silent and a volume of 0 mute mpv too
+bool CVideo::hasContent () const {
+    const auto& player = this->root ().m_player;
+
+    return player != nullptr && player->hasFrame ();
+}
+
 void CVideo::applyPlaybackSettings () {
     const auto& settings = this->getContext ().getApp ().getContext ().settings;
     GLPlayer::configureFade (settings.audio.fade.enabled, settings.audio.fade.durationMs);
