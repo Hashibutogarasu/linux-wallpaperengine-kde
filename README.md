@@ -292,6 +292,8 @@ The background can be a Steam Workshop ID (`1845706469`) or a path to a backgrou
 | `--audio-fade`, `--no-audio-fade` | Fade a video wallpaper's audio out when the wallpaper pauses and back in when it resumes, and ramp a volume or mute change with a sine curve instead of jumping (default on) |
 | `--audio-fade-duration <ms>` | Length of those fades, default 300 |
 | `--loop-crossfade`, `--no-loop-crossfade` | Crossfade a looping video wallpaper where it ends and starts again: the audio fades out before the end and in after the restart, and the last picture dissolves into the first (default off) |
+| `--background-file <file>` | File holding the folder of a picture project, the background below the wallpaper: the wallpaper fades in from it when it starts, and on SIGTERM the engine reads the file again, fades out to that picture and then exits (a second signal exits at once) |
+| `--background-fade-duration <ms>` | Length of that fade, default 800 |
 | `--loop-crossfade-duration <ms>` | Length of the loop crossfade, default 1000, at most a quarter of the loop |
 | `--no-audio-processing` | Disable audio reactive features |
 | `--fps <val>` | Limit frame rate |

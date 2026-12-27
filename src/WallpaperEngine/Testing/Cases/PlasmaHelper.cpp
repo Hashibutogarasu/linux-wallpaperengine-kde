@@ -23,12 +23,14 @@ using namespace std::chrono_literals;
 
 namespace {
 struct Environment {
-    Environment (const fs::path& runtime, const fs::path& cache, const fs::path& steam) {
+    Environment (const fs::path& runtime, const fs::path& cache, const fs::path& steam, const fs::path& config) {
 	remember ("XDG_RUNTIME_DIR");
 	remember ("XDG_CACHE_HOME");
+	remember ("XDG_CONFIG_HOME");
 	remember ("LWE_STEAM_DIR");
 	setenv ("XDG_RUNTIME_DIR", runtime.c_str (), 1);
 	setenv ("XDG_CACHE_HOME", cache.c_str (), 1);
+	setenv ("XDG_CONFIG_HOME", config.c_str (), 1);
 	setenv ("LWE_STEAM_DIR", steam.c_str (), 1);
     }
 
@@ -57,7 +59,7 @@ struct Environment {
 struct Helper : WallpaperEngine::Testing::TempDir {
     explicit Helper (bool windowsSteam = false) :
 	TempDir ("lwe-plasma-helper"),
-	environment (root / "run", root / "cache", root / "Program Files (x86)" / "Steam") {
+	environment (root / "run", root / "cache", root / "Program Files (x86)" / "Steam", root / "config") {
 	fs::create_directories (root / "run");
 
 	if (windowsSteam) {
@@ -87,6 +89,20 @@ struct Helper : WallpaperEngine::Testing::TempDir {
     }
 
     void keepRunning () const { writeFile (root / "stay", ""); }
+
+    void chooseBackground (const std::string& image) const {
+	writeFile (
+	    root / "config" / "plasma-org.kde.plasma.desktop-appletsrc",
+	    "[Containments][1]\nwallpaperplugin=org.kde.image\n\n[Containments][1][Wallpaper][org.kde.image][General]\n"
+	    "Image=file:///elsewhere/other.png\n\n[Containments][2]\nwallpaperplugin=org.linuxwallpaperengine.kde\n\n"
+	    "[Containments][2][Wallpaper][org.kde.image][General]\nImage=file://"
+		+ image + "\n\n[Containments][2][Wallpaper][org.linuxwallpaperengine.kde][General]\nSource=file:///x.mp4\n"
+	);
+    }
+
+    [[nodiscard]] std::string backgroundFile () const {
+	return readFile (root / "run" / "linux-wallpaperengine-plasma" / "eDP-1.background");
+    }
 
     [[nodiscard]] bool restarted () const { return fs::exists (root / "arguments"); }
 
@@ -326,6 +342,62 @@ TEST_CASE ("the Plasma helper turns the fade effect off when the plugin asks for
 
     CHECK (std::ranges::find (arguments, "--no-audio-fade") != arguments.end ());
     CHECK_FALSE (Parsed (arguments).context->settings.audio.fade.enabled);
+}
+
+TEST_CASE ("the Plasma helper hands the engine the background the user had before this wallpaper", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    writeFile (helper.root / "pictures" / "my picture.png", "png");
+    helper.chooseBackground ((helper.root / "pictures" / "my%20picture.png").string ());
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 /lwe/assets 100 true false");
+
+    const auto arguments = helper.engineArguments ();
+
+    CHECK (std::ranges::find (arguments, "--background-file") != arguments.end ());
+
+    const auto project = fs::path (helper.backgroundFile ().substr (0, helper.backgroundFile ().find ('\n')));
+
+    REQUIRE (fs::exists (project / "project.json"));
+    CHECK (fs::is_regular_file (project / "my picture.png"));
+    CHECK_FALSE (fs::is_symlink (project / "my picture.png"));
+    CHECK (readFile (project / "project.json").find ("image") != std::string::npos);
+}
+
+TEST_CASE ("the Plasma helper leaves the background out when the user has none to go back to", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 /lwe/assets 100 true false");
+
+    const auto arguments = helper.engineArguments ();
+
+    CHECK (std::ranges::find (arguments, "--background-file") == arguments.end ());
+}
+
+TEST_CASE ("the Plasma helper reads the latest background of the user when the wallpaper stops", "[plasma]") {
+    const Helper helper;
+
+    helper.keepRunning ();
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    writeFile (helper.root / "pictures" / "first.png", "first");
+    writeFile (helper.root / "pictures" / "second.png", "second");
+    helper.chooseBackground ((helper.root / "pictures" / "first.png").string ());
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 /lwe/assets 100 true false");
+
+    const auto before = helper.backgroundFile ();
+
+    helper.chooseBackground ((helper.root / "pictures" / "second.png").string ());
+
+    const auto command = "'" + (helper.root / "bin" / "linux-wallpaperengine-plasma").string () + "' stop eDP-1";
+
+    REQUIRE (std::system (command.c_str ()) == 0);
+
+    const auto after = helper.backgroundFile ();
+    const fs::path project (after.substr (0, after.find ('\n')));
+
+    CHECK (after != before);
+    CHECK (readFile (project / "second.png") == "second");
 }
 
 TEST_CASE ("the Plasma helper hands the assets folder to the engine", "[plasma]") {

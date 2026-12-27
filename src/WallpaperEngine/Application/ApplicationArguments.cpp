@@ -1373,6 +1373,25 @@ void ApplicationContext::addSceneArguments (argparse::ArgumentParser& configurat
 	    }
 	});
 
+    configurationGroup.add_argument ("--background-file")
+	.help (
+	    "File holding the folder of a picture project, the user's background below this wallpaper. The wallpaper "
+	    "fades in from it when it starts, and on SIGTERM the engine reads the file again, fades out to that "
+	    "background and then exits. A second signal exits at once"
+	)
+	.action ([this] (const std::string& value) -> void {
+	    if (!value.empty ()) {
+		this->settings.general.backgroundFile = value;
+	    }
+	});
+
+    configurationGroup.add_argument ("--background-fade-duration")
+	.help ("Length of the fade from and to the background in milliseconds (default 800)")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.general.backgroundFadeMs
+		= std::clamp (parseIntValue ("--background-fade-duration", value), 100, 5000);
+	});
+
     configurationGroup.add_argument ("--pause-file")
 	.help (
 	    "File holding on or off, the control file's pause as a state of its own: read at startup and again on "

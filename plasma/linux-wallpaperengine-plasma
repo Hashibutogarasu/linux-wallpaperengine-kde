@@ -74,6 +74,93 @@ find_assets() {
     return 1
 }
 
+user_background() {
+    rc="${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc"
+
+    [ -f "$rc" ] || return 1
+
+    url=$(LC_ALL=C awk -v plugin="org.linuxwallpaperengine.kde" '
+        /^\[/ { section = $0; next }
+        section ~ /^\[Containments\]\[[0-9]+\]$/ && /^wallpaperplugin=/ {
+            value = $0
+            sub(/^wallpaperplugin=/, "", value)
+            if (value == plugin) {
+                id = section
+                sub(/^\[Containments\]\[/, "", id)
+                sub(/\]$/, "", id)
+                ours[id] = 1
+            }
+            next
+        }
+        section ~ /^\[Containments\]\[[0-9]+\]\[Wallpaper\]\[org\.kde\.image\]\[General\]$/ && /^Image=/ {
+            id = section
+            sub(/^\[Containments\]\[/, "", id)
+            sub(/\].*$/, "", id)
+            value = $0
+            sub(/^Image=/, "", value)
+            image[id] = value
+        }
+        END {
+            for (id in ours) {
+                if (image[id] != "") {
+                    print image[id]
+                    exit
+                }
+            }
+        }
+    ' "$rc")
+
+    [ -n "$url" ] || return 1
+
+    case "$url" in
+        file://*) url=${url#file://} ;;
+    esac
+
+    path=$(printf '%s' "$url" | LC_ALL=C awk '{
+        out = ""
+        n = length($0)
+        i = 1
+        while (i <= n) {
+            c = substr($0, i, 1)
+            if (c == "%" && i + 2 <= n) {
+                hex = tolower(substr($0, i + 1, 2))
+                hi = index("0123456789abcdef", substr(hex, 1, 1)) - 1
+                lo = index("0123456789abcdef", substr(hex, 2, 1)) - 1
+                if (hi >= 0 && lo >= 0) {
+                    out = out sprintf("%c", hi * 16 + lo)
+                    i += 3
+                    continue
+                }
+            }
+            out = out c
+            i++
+        }
+        print out
+    }')
+
+    if [ -d "$path" ]; then
+        best=$(ls -S "$path/contents/images" 2>/dev/null | head -n 1)
+        [ -n "$best" ] || return 1
+        path="$path/contents/images/$best"
+    fi
+
+    [ -f "$path" ] || return 1
+
+    printf '%s' "$path"
+}
+
+write_background_file() {
+    background_file="$state_dir/$key.background"
+
+    if background_image=$(user_background) && background_folder=$(project_folder "$background_image"); then
+        printf '%s\n' "$background_folder" >"$background_file"
+        return 0
+    fi
+
+    rm -f "$background_file"
+    return 1
+}
+
 thumbnail() {
     target=$1
 
@@ -147,6 +234,7 @@ project_folder() {
 
 case "$action" in
     stop)
+        write_background_file
         stop_engine
         ;;
     thumbnail)
@@ -183,6 +271,7 @@ case "$action" in
             set -- "$@" --no-audio-fade
         fi
         [ "$loop" = true ] && set -- "$@" --loop-crossfade
+        write_background_file && set -- "$@" --background-file "$state_dir/$key.background"
 
         [ -z "$assets" ] && assets=$(find_assets)
         [ -n "$assets" ] && set -- "$@" --assets-dir "$assets"

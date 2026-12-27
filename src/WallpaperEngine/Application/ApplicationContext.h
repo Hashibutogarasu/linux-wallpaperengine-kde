@@ -218,6 +218,8 @@ public:
 	    uint32_t webHostHeight = 0;
 	    std::optional<std::filesystem::path> controlFile;
 	    std::optional<std::filesystem::path> pauseFile;
+	    std::optional<std::filesystem::path> backgroundFile;
+	    int backgroundFadeMs = 800;
 	} general;
 
 	struct {
@@ -372,6 +374,8 @@ public:
             .webHostHeight = 0,
             .controlFile = std::nullopt,
             .pauseFile = std::nullopt,
+            .backgroundFile = std::nullopt,
+            .backgroundFadeMs = 800,
         },
         .render = {
             .mode = NORMAL_WINDOW,
