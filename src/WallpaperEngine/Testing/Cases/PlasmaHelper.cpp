@@ -224,6 +224,30 @@ TEST_CASE ("the Plasma helper takes the preview of a project folder as its thumb
     CHECK (readFile (helper.root / "thumbnail") == (helper.root / "project" / "preview.jpg").string ());
 }
 
+TEST_CASE ("the Plasma helper turns the fade effect on when the plugin asks for it", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 /lwe/assets 100 true");
+
+    const auto arguments = helper.engineArguments ();
+
+    CHECK (std::ranges::find (arguments, "--audio-fade") != arguments.end ());
+    CHECK (Parsed (arguments).context->settings.audio.fade.enabled);
+}
+
+TEST_CASE ("the Plasma helper turns the fade effect off when the plugin asks for it", "[plasma]") {
+    const Helper helper;
+
+    writeFile (helper.root / "media" / "clip.mp4", "video");
+    helper.run ("start eDP-1 '" + (helper.root / "media" / "clip.mp4").string () + "' fill false 0 /lwe/assets 100 false");
+
+    const auto arguments = helper.engineArguments ();
+
+    CHECK (std::ranges::find (arguments, "--no-audio-fade") != arguments.end ());
+    CHECK_FALSE (Parsed (arguments).context->settings.audio.fade.enabled);
+}
+
 TEST_CASE ("the Plasma helper hands the assets folder to the engine", "[plasma]") {
     const Helper helper;
 

@@ -14,6 +14,7 @@ WallpaperItem {
     readonly property int fps: root.configuration.Fps
     readonly property string assets: root.configuration.Assets
     readonly property int volume: root.configuration.Volume
+    readonly property bool fade: root.configuration.Fade
 
     function shellQuote(text) {
         return "'" + String(text).replace(/'/g, "'\\''") + "'";
@@ -40,7 +41,8 @@ WallpaperItem {
             root.mute ? "true" : "false",
             String(root.fps),
             shellQuote(localPath(root.assets)),
-            String(root.volume)
+            String(root.volume),
+            root.fade ? "true" : "false"
         ].join(" "));
     }
 
@@ -51,6 +53,7 @@ WallpaperItem {
     onFpsChanged: apply()
     onAssetsChanged: apply()
     onVolumeChanged: apply()
+    onFadeChanged: apply()
 
     Component.onCompleted: apply()
     Component.onDestruction: runner.run(root.helper + " stop " + shellQuote(root.screenName))

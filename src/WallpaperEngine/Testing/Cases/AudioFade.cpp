@@ -45,6 +45,42 @@ TEST_CASE ("FadeFilter fades back in and can work in place") {
     CHECK (filter.audible ());
 }
 
+TEST_CASE ("FadeFilter reports a fade out in progress until the audio is silent") {
+    FadeFilter filter (1000, 100);
+
+    CHECK_FALSE (filter.fadingOut ());
+
+    filter.fadeOut ();
+    CHECK (filter.fadingOut ());
+
+    filter.advance (50);
+    CHECK (filter.fadingOut ());
+    CHECK_FALSE (filter.silent ());
+
+    filter.advance (60);
+    CHECK_FALSE (filter.fadingOut ());
+    CHECK (filter.silent ());
+}
+
+TEST_CASE ("FadeFilter stops fading out when the fade is turned around") {
+    FadeFilter filter (1000, 100);
+
+    filter.fadeOut ();
+    filter.advance (30);
+    filter.fadeIn ();
+
+    CHECK_FALSE (filter.fadingOut ());
+    CHECK (filter.audible ());
+    CHECK (filter.advance (10) > 0.7f);
+}
+
+TEST_CASE ("FadeFilter that starts silent is not fading out") {
+    const FadeFilter filter (1000, 100, false);
+
+    CHECK_FALSE (filter.fadingOut ());
+    CHECK (filter.silent ());
+}
+
 TEST_CASE ("FadeFilter without a duration switches at once") {
     FadeFilter filter (1000, 0);
 

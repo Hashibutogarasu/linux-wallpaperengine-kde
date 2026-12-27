@@ -18,6 +18,7 @@ public:
     [[nodiscard]] float gain () const { return this->m_gain; }
     [[nodiscard]] bool settled () const { return this->m_gain == this->m_target; }
     [[nodiscard]] bool silent () const { return this->m_gain <= 0.0f; }
+    [[nodiscard]] bool fadingOut () const { return this->m_target <= 0.0f && this->m_gain > 0.0f; }
 
     float advance (std::size_t frames);
 

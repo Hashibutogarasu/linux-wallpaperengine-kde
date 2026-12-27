@@ -21,6 +21,8 @@ ColumnLayout {
     property bool cfg_MuteDefault
     property int cfg_Volume
     property int cfg_VolumeDefault
+    property bool cfg_Fade
+    property bool cfg_FadeDefault
     property int cfg_Fps
     property int cfg_FpsDefault
     property string cfg_Assets
@@ -132,6 +134,16 @@ ColumnLayout {
 
             QQC2.Label {
                 text: page.cfg_Volume + "%"
+            }
+        }
+
+        QQC2.CheckBox {
+            text: i18nd(page.domain, "Use the fade effect")
+            enabled: !page.cfg_Mute
+            checked: page.cfg_Fade
+            onToggled: {
+                page.cfg_Fade = checked;
+                page.configurationChanged();
             }
         }
 

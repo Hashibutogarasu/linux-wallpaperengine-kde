@@ -37,6 +37,7 @@
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
 #endif
 #include "WallpaperEngine/Scripting/LocalStorage.h"
+#include "WallpaperEngine/VideoPlayback/MPV/GLPlayer.h"
 
 #include "WallpaperEngine/Data/Dumpers/StringPrinter.h"
 #include "WallpaperEngine/Data/Parsers/ProjectParser.h"
@@ -2010,6 +2011,11 @@ bool WallpaperApplication::enterPauseIfNeeded () {
 
     if (reasons != 0 && !this->m_showFrameWhilePaused && this->m_context.state.general.keepRunning) {
 	this->logPauseReasons (reasons);
+
+	if (VideoPlayback::MPV::GLPlayer::beginFadeOut ()) {
+	    return false;
+	}
+
 	this->m_isPaused = true;
 	this->m_pauseStart = std::chrono::steady_clock::now ();
 
@@ -2018,6 +2024,7 @@ bool WallpaperApplication::enterPauseIfNeeded () {
     }
 
     if (reasons == 0) {
+	VideoPlayback::MPV::GLPlayer::cancelFadeOut ();
 	this->logPauseReasons (0);
     }
 

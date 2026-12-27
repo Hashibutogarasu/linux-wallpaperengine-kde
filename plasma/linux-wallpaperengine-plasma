@@ -20,7 +20,7 @@ action=${1:-}
 screen=${2:-}
 
 if [ -z "$action" ] || [ -z "$screen" ]; then
-    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] [assets-dir] [volume] | stop <screen> | thumbnail <file-or-folder>" >&2
+    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] [assets-dir] [volume] [fade] | stop <screen> | thumbnail <file-or-folder>" >&2
     exit 2
 fi
 
@@ -159,6 +159,7 @@ case "$action" in
         fps=${6:-0}
         assets=${7:-}
         volume=${8:-100}
+        fade=${9:-true}
 
         folder=$(project_folder "$target") || {
             echo "not a wallpaper project, image or video: $target" >&2
@@ -172,6 +173,12 @@ case "$action" in
             set -- "$@" --volume $((volume * 128 / 100))
         fi
         [ "$fps" -gt 0 ] 2>/dev/null && set -- "$@" --fps "$fps"
+        if [ "$fade" = true ]; then
+            set -- "$@" --audio-fade
+        else
+            set -- "$@" --no-audio-fade
+        fi
+
         [ -z "$assets" ] && assets=$(find_assets)
         [ -n "$assets" ] && set -- "$@" --assets-dir "$assets"
         set -- "$@" --bg "$folder"

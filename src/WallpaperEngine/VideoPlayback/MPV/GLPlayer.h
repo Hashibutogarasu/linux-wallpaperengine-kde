@@ -66,6 +66,8 @@ public:
      */
     static void advanceFrame ();
     static void setGlobalPause (bool paused);
+    static bool beginFadeOut ();
+    static void cancelFadeOut ();
     static void configureFade (bool enabled, int durationMs);
 
     int getWidth () const;

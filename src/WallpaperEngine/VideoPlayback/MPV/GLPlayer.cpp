@@ -239,6 +239,36 @@ void GLPlayer::fadeOut (const std::vector<const GLPlayer*>& players) {
     }
 }
 
+bool GLPlayer::beginFadeOut () {
+    bool fading = false;
+
+    for (const GLPlayer* player : s_players) {
+	if (!player->needsFadeOut ()) {
+	    continue;
+	}
+
+	if (player->m_fade.audible ()) {
+	    player->m_fadeTick = std::chrono::steady_clock::now ();
+	    player->m_fade.fadeOut ();
+	}
+
+	fading = fading || player->m_fade.fadingOut ();
+    }
+
+    return fading;
+}
+
+void GLPlayer::cancelFadeOut () {
+    for (const GLPlayer* player : s_players) {
+	if (player->m_fade.audible () || player->m_enginePaused) {
+	    continue;
+	}
+
+	player->m_fadeTick = std::chrono::steady_clock::now ();
+	player->m_fade.fadeIn ();
+    }
+}
+
 void GLPlayer::tickFade () const {
     if (this->m_fade.settled ()) {
 	return;
