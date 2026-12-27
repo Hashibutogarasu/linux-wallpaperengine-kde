@@ -1,6 +1,18 @@
 #pragma once
 
+#include <istream>
+#include <optional>
+#include <string>
+
 namespace WallpaperEngine::Application {
+struct BackgroundSpec {
+    std::string project;
+    std::optional<std::string> scaling;
+    std::optional<std::string> color;
+};
+
+BackgroundSpec readBackgroundSpec (std::istream& in);
+
 class BackgroundHandoff {
 public:
     enum class Action { Wait, ShowWallpaper, ShowBackground, Quit };

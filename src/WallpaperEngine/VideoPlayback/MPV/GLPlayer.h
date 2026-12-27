@@ -3,6 +3,7 @@
 #include "MemoryStreamProtocol.h"
 #include "WallpaperEngine/AudioFade/FadeFilter.h"
 #include "WallpaperEngine/AudioFade/LoopCrossfade.h"
+#include "FirstFrame.h"
 #include "WallpaperEngine/AudioFade/VolumeRamp.h"
 #include "WallpaperEngine/Render/RenderContext.h"
 #include "WallpaperEngine/VideoPlayback/VideoSegment.h"
@@ -52,6 +53,7 @@ public:
     void setSegments (const VideoSegments& segments);
     void seek (double seconds);
     [[nodiscard]] bool hasEnded () const { return this->m_ended; }
+    [[nodiscard]] bool hasFrame () const { return this->m_firstFrame.seen (); }
     [[nodiscard]] bool isPaused () const { return this->m_paused; }
     [[nodiscard]] bool isLooping () const { return this->m_loop; }
     double getDuration () const;
@@ -159,6 +161,7 @@ protected:
     mutable bool m_fileLoaded = false;
     /** mpv drew a decoded frame since init, before that its redraws are an empty black picture */
     mutable bool m_hasFrame = false;
+    mutable FirstFrame m_firstFrame;
     mutable bool m_ended = false;
     mutable std::optional<double> m_pendingSeek;
     mutable VideoSegments m_segments;

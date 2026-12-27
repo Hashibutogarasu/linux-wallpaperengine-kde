@@ -1,6 +1,44 @@
 #include "BackgroundHandoff.h"
 
+#include <cctype>
+
 using namespace WallpaperEngine::Application;
+
+namespace {
+std::string trimmed (std::string line) {
+    while (!line.empty () && std::isspace (static_cast<unsigned char> (line.back ()))) {
+	line.pop_back ();
+    }
+
+    return line;
+}
+
+std::optional<std::string> optionalLine (std::istream& in) {
+    std::string line;
+
+    if (!std::getline (in, line)) {
+	return std::nullopt;
+    }
+
+    line = trimmed (std::move (line));
+
+    if (line.empty ()) {
+	return std::nullopt;
+    }
+
+    return line;
+}
+}
+
+BackgroundSpec WallpaperEngine::Application::readBackgroundSpec (std::istream& in) {
+    BackgroundSpec spec;
+
+    spec.project = optionalLine (in).value_or ("");
+    spec.scaling = optionalLine (in);
+    spec.color = optionalLine (in);
+
+    return spec;
+}
 
 BackgroundHandoff::BackgroundHandoff (bool hasBackground, int warmFrames, int leaveFrames) :
     m_hasBackground (hasBackground), m_warmFrames (warmFrames), m_leaveFrames (leaveFrames),

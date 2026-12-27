@@ -1016,9 +1016,14 @@ void GLPlayer::render () const {
 
     static const bool collectStats = std::getenv ("LWE_FRAME_STATS") != nullptr;
 
+    mpv_render_frame_info frameInfo {};
+
+    mpv_render_context_get_info (this->m_renderContext, { MPV_RENDER_PARAM_NEXT_FRAME_INFO, &frameInfo });
+
     if (!collectStats) {
 	mpv_render_context_render (this->m_renderContext, params);
 	resetUnpackState ();
+	this->m_firstFrame.note (frameInfo.flags);
 
 	if (stepped) {
 	    this->drawQueuedFrames (params);
@@ -1033,6 +1038,7 @@ void GLPlayer::render () const {
     const auto start = std::chrono::steady_clock::now ();
     mpv_render_context_render (this->m_renderContext, params);
     resetUnpackState ();
+    this->m_firstFrame.note (frameInfo.flags);
     this->blendHeldFrame ();
     glFinish ();
     s_statsMillis += std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now () - start).count ();
@@ -1147,6 +1153,7 @@ void GLPlayer::clearTexture () const {
 void GLPlayer::init () {
     this->m_fileLoaded = false;
     this->m_hasFrame = false;
+    this->m_firstFrame.reset ();
     this->m_ended = false;
     this->m_skipping = false;
     this->m_position = 0.0;

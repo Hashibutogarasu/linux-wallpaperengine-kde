@@ -6,6 +6,7 @@
 #include "DayFraction.h"
 #include "HotswapRequest.h"
 #include "PlaylistSchedule.h"
+#include "WallpaperEngine/Render/CFBO.h"
 #include "WallpaperEngine/Render/ImageDecoder.h"
 #include "WallpaperEngine/Render/Transition.h"
 
@@ -1716,38 +1717,39 @@ void WallpaperApplication::prepareOutputs () {
 	= std::make_unique<WallpaperEngine::Render::RenderContext> (*m_videoDriver, *this, *this->m_mediaSource);
 
     this->m_handoff = BackgroundHandoff (this->m_context.settings.general.backgroundFile.has_value ());
-    const auto backgroundPath = this->backgroundProjectPath ();
+    const auto background = this->backgroundSpec ();
 
-    for (const auto& [background, info] : this->m_backgrounds) {
-	if (this->findSpanGroup (background) == nullptr) {
-	    if (backgroundPath.has_value ()) {
+    for (const auto& [screen, info] : this->m_backgrounds) {
+	if (this->findSpanGroup (screen) == nullptr) {
+	    if (background.has_value ()) {
 		try {
-		    auto project = this->loadBackground (*backgroundPath);
+		    auto project = this->loadBackground (background->project);
 
-		    this->installWallpaper (background, *project, *backgroundPath, false);
-		    this->m_backgroundProjects[background] = std::move (project);
-		    this->m_handoffScreens.push_back (background);
+		    this->installWallpaper (screen, *project, background->project, false);
+		    this->styleBackground (screen, *background);
+		    this->m_backgroundProjects[screen] = std::move (project);
+		    this->m_handoffScreens.push_back (screen);
 		    continue;
 		} catch (const std::exception& e) {
-		    sLog.error ("Cannot show the background picture on ", background, ": ", e.what ());
+		    sLog.error ("Cannot show the background picture on ", screen, ": ", e.what ());
 		}
 	    }
 
-	    this->installWallpaper (background, *info, this->resolveScreenBackgroundPath (background), false);
+	    this->installWallpaper (screen, *info, this->resolveScreenBackgroundPath (screen), false);
 	    continue;
 	}
 
 	try {
-	    this->installWallpaper (background, *info, this->resolveScreenBackgroundPath (background), false);
+	    this->installWallpaper (screen, *info, this->resolveScreenBackgroundPath (screen), false);
 	} catch (const std::runtime_error& e) {
-	    sLog.error ("Skipping span group ", background, ": ", e.what ());
+	    sLog.error ("Skipping span group ", screen, ": ", e.what ());
 	}
     }
 
     this->applyAudioPolicy ();
 }
 
-std::optional<std::string> WallpaperApplication::backgroundProjectPath () const {
+std::optional<BackgroundSpec> WallpaperApplication::backgroundSpec () const {
     const auto& file = this->m_context.settings.general.backgroundFile;
 
     if (!file.has_value ()) {
@@ -1755,21 +1757,43 @@ std::optional<std::string> WallpaperApplication::backgroundProjectPath () const 
     }
 
     std::ifstream in (*file);
-    std::string line;
 
-    if (!std::getline (in, line)) {
+    if (!in.is_open ()) {
 	return std::nullopt;
     }
 
-    while (!line.empty () && std::isspace (static_cast<unsigned char> (line.back ()))) {
-	line.pop_back ();
-    }
+    auto spec = readBackgroundSpec (in);
 
-    if (line.empty () || !std::filesystem::exists (std::filesystem::path (line) / "project.json")) {
+    if (spec.project.empty () || !std::filesystem::exists (std::filesystem::path (spec.project) / "project.json")) {
 	return std::nullopt;
     }
 
-    return line;
+    return spec;
+}
+
+void WallpaperApplication::styleBackground (const std::string& screen, const BackgroundSpec& spec) {
+    if (!this->m_renderContext) {
+	return;
+    }
+
+    const auto& installed = this->m_renderContext->getWallpapers ();
+    const auto wallpaper = installed.find (screen);
+
+    if (wallpaper == installed.end ()) {
+	return;
+    }
+
+    if (spec.scaling.has_value ()) {
+	if (const auto mode = WallpaperEngine::Render::WallpaperState::parseScalingMode (*spec.scaling)) {
+	    wallpaper->second->setScalingMode (*mode);
+	}
+    }
+
+    if (spec.color.has_value ()) {
+	if (const auto color = WallpaperEngine::Render::CFBO::parseColor (*spec.color)) {
+	    wallpaper->second->setCornerColor (*color);
+	}
+    }
 }
 
 void WallpaperApplication::showWallpaperOverBackground () {
@@ -1799,9 +1823,9 @@ void WallpaperApplication::showWallpaperOverBackground () {
 }
 
 void WallpaperApplication::showBackgroundOverWallpaper () {
-    const auto path = this->backgroundProjectPath ();
+    const auto spec = this->backgroundSpec ();
 
-    if (!path.has_value () || !this->m_renderContext || !this->makeAnyViewportCurrent ()) {
+    if (!spec.has_value () || !this->m_renderContext || !this->makeAnyViewportCurrent ()) {
 	return;
     }
 
@@ -1811,9 +1835,10 @@ void WallpaperApplication::showBackgroundOverWallpaper () {
 	}
 
 	try {
-	    auto project = this->loadBackground (*path);
+	    auto project = this->loadBackground (spec->project);
 
-	    this->installWallpaper (screen, *project, *path, true, true);
+	    this->installWallpaper (screen, *project, spec->project, true, true);
+	    this->styleBackground (screen, *spec);
 	    this->m_renderContext->overrideTransition (screen, "fade", this->m_context.settings.general.backgroundFadeMs);
 	    this->m_backgroundProjects[screen] = std::move (project);
 	} catch (const std::exception& e) {

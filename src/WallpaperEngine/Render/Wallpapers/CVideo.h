@@ -27,6 +27,7 @@ public:
     [[nodiscard]] int getHeight () const override;
 
     void setPause (bool newState) override;
+    [[nodiscard]] bool hasContent () const override;
 
     // 0-100 like GLPlayer, live
     void setVolume (double volume);

@@ -1,8 +1,11 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <sstream>
+
 #include "WallpaperEngine/Application/BackgroundHandoff.h"
 
 using WallpaperEngine::Application::BackgroundHandoff;
+using WallpaperEngine::Application::readBackgroundSpec;
 using Action = BackgroundHandoff::Action;
 
 namespace {
@@ -21,6 +24,26 @@ Action frames (BackgroundHandoff& handoff, int count, bool stop, bool settled, b
 
     return last;
 }
+}
+
+TEST_CASE ("The background file names the picture project and how the user had it fitted") {
+    std::istringstream file ("/projects/picture\nfill\n336699\n");
+
+    const auto spec = readBackgroundSpec (file);
+
+    CHECK (spec.project == "/projects/picture");
+    CHECK (spec.scaling == "fill");
+    CHECK (spec.color == "336699");
+}
+
+TEST_CASE ("The background file may hold the picture project alone") {
+    std::istringstream file ("/projects/picture\n");
+
+    const auto spec = readBackgroundSpec (file);
+
+    CHECK (spec.project == "/projects/picture");
+    CHECK_FALSE (spec.scaling.has_value ());
+    CHECK_FALSE (spec.color.has_value ());
 }
 
 TEST_CASE ("The wallpaper fades in from the old background once it was shown, and only once") {
