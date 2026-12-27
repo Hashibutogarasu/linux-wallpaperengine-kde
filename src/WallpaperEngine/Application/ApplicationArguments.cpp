@@ -1006,6 +1006,22 @@ void ApplicationContext::addAudioArguments (argparse::ArgumentParser& program) {
 	.flag ()
 	.action ([this] (const std::string& value) -> void { this->settings.audio.automute = false; });
 
+    audioGroup.add_argument ("--audio-fade")
+	.help ("Fades a video wallpaper's audio out when the wallpaper pauses and back in when it resumes (default)")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.audio.fade.enabled = true; });
+
+    audioGroup.add_argument ("--no-audio-fade")
+	.help ("Cuts the audio at once when the wallpaper pauses or resumes")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.audio.fade.enabled = false; });
+
+    audioGroup.add_argument ("--audio-fade-duration")
+	.help ("Length of the audio fade in milliseconds (default 300)")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.audio.fade.durationMs = std::max (parseIntValue ("--audio-fade-duration", value), 0);
+	});
+
     audioGroup.add_argument ("--no-audio-processing")
 	.help ("Disables audio processing for backgrounds")
 	.flag ()

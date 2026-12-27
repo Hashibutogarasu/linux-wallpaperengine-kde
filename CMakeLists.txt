@@ -200,6 +200,7 @@ set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
 # the prefix, the targets we link still get built
 add_subdirectory(src/External/SPIRV-Cross-WallpaperEngine spirv-cross EXCLUDE_FROM_ALL)
 add_subdirectory(src/External/kissfft kissfft EXCLUDE_FROM_ALL)
+add_subdirectory(src/WallpaperEngine/AudioFade audiofade)
 unset(CMAKE_POLICY_DEFAULT_CMP0077)
 # only msdfgen's core is needed, its own CMake project pulls in vcpkg/skia/tinyxml
 file(GLOB MSDFGEN_CORE_SOURCES src/External/msdfgen/core/*.cpp)
@@ -997,6 +998,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/JsonVectorParsing.cpp
         src/WallpaperEngine/Testing/Cases/ModuleNamespaceTiming.cpp
         src/WallpaperEngine/Testing/Cases/AudioSensitivity.cpp
+        src/WallpaperEngine/Testing/Cases/AudioFade.cpp
         src/WallpaperEngine/Testing/Cases/ThumbnailPalette.cpp
         src/WallpaperEngine/Testing/Cases/WebCompat.cpp
         src/WallpaperEngine/Testing/Cases/TexturePatches.cpp
@@ -1135,6 +1137,7 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${X11_LIBRARIES}
     ${DBUS_LIBRARIES}
     kissfft
+    lwe-audio-fade
     lwe-jpeg9
     glslang
     spirv-cross-core
@@ -1165,6 +1168,7 @@ if (BUILD_TESTING)
         ${X11_LIBRARIES}
         ${DBUS_LIBRARIES}
         kissfft
+        lwe-audio-fade
         lwe-jpeg9
         glslang
         spirv-cross-core

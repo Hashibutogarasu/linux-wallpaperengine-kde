@@ -752,11 +752,11 @@ void RenderContext::queueBackgroundTask (std::function<void ()> task) const {
 }
 
 void RenderContext::setPause (const bool newState) const {
+    VideoPlayback::MPV::GLPlayer::setGlobalPause (newState);
+
     for (const auto& wallpaper : this->m_wallpapers | std::views::values) {
 	wallpaper->setPause (newState);
     }
-
-    VideoPlayback::MPV::GLPlayer::setGlobalPause (newState);
 }
 
 Input::InputContext& RenderContext::getInputContext () const { return this->m_driver.getInputContext (); }

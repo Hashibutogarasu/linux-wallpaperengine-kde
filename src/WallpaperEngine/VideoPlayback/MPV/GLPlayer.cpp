@@ -24,6 +24,8 @@ std::unordered_set<GLPlayer*> GLPlayer::s_players;
 double GLPlayer::s_statsMillis = 0.0;
 uint64_t GLPlayer::s_frame = 0;
 bool GLPlayer::s_globalPause = false;
+bool GLPlayer::s_fadeEnabled = false;
+int GLPlayer::s_fadeDurationMs = 300;
 
 // the media engine plays while (+96 + 30) >= frame counter, +96 being the
 // counter at the last transfer
@@ -181,10 +183,73 @@ void GLPlayer::clearMuted () {
 
 void GLPlayer::setVolume (double volume) {
     this->m_volume = volume;
+    this->sendVolume ();
+}
+
+void GLPlayer::sendVolume () const {
+    this->m_sentVolume = this->m_volume * this->m_fade.gain ();
 
     if (this->m_handle) {
-	mpv_set_property_async (this->m_handle, 0, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
+	mpv_set_property_async (this->m_handle, 0, "volume", MPV_FORMAT_DOUBLE, &this->m_sentVolume);
     }
+}
+
+void GLPlayer::configureFade (const bool enabled, const int durationMs) {
+    s_fadeEnabled = enabled;
+    s_fadeDurationMs = durationMs;
+
+    for (const GLPlayer* player : s_players) {
+	player->m_fade.setDuration (durationMs);
+
+	if (!enabled) {
+	    player->m_fade.fadeIn ();
+	    player->m_fade.reset ();
+	    player->sendVolume ();
+	}
+    }
+}
+
+bool GLPlayer::needsFadeOut () const {
+    return s_fadeEnabled && this->m_handle != nullptr && this->m_audio && !this->m_muted && this->m_volume > 0.0
+	&& !this->m_enginePaused && !this->m_fade.silent ();
+}
+
+void GLPlayer::fadeOut (const std::vector<const GLPlayer*>& players) {
+    constexpr int sliceMs = 10;
+    std::vector<const GLPlayer*> fading;
+
+    for (const GLPlayer* player : players) {
+	if (player->needsFadeOut ()) {
+	    player->m_fade.fadeOut ();
+	    fading.push_back (player);
+	}
+    }
+
+    while (!fading.empty ()) {
+	for (const GLPlayer* player : fading) {
+	    player->m_fade.advance (sliceMs);
+	    player->sendVolume ();
+	}
+
+	std::erase_if (fading, [] (const GLPlayer* player) { return player->m_fade.silent (); });
+
+	if (!fading.empty ()) {
+	    std::this_thread::sleep_for (std::chrono::milliseconds (sliceMs));
+	}
+    }
+}
+
+void GLPlayer::tickFade () const {
+    if (this->m_fade.settled ()) {
+	return;
+    }
+
+    const auto now = std::chrono::steady_clock::now ();
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds> (now - this->m_fadeTick).count ();
+
+    this->m_fadeTick = now;
+    this->m_fade.advance (static_cast<std::size_t> (std::clamp<long long> (elapsed, 1, 100)));
+    this->sendVolume ();
 }
 
 void GLPlayer::setSpeed (double speed) {
@@ -226,6 +291,10 @@ void GLPlayer::clearPaused () {
 void GLPlayer::setGlobalPause (bool paused) {
     s_globalPause = paused;
 
+    if (paused) {
+	fadeOut (std::vector<const GLPlayer*> (s_players.begin (), s_players.end ()));
+    }
+
     for (GLPlayer* player : s_players) {
 	player->applyPause ();
     }
@@ -241,11 +310,23 @@ void GLPlayer::markUsed () const {
 }
 
 void GLPlayer::applyPause () const {
-    const bool paused = this->m_paused || s_globalPause || fixedStep () > 0.0
-	|| this->m_lastUsedFrame + UNUSED_FRAMES_BEFORE_PAUSE < s_frame;
+    const bool userPause = this->m_paused || s_globalPause;
+    const bool paused = userPause || fixedStep () > 0.0 || this->m_lastUsedFrame + UNUSED_FRAMES_BEFORE_PAUSE < s_frame;
 
     if (this->m_handle == nullptr || paused == this->m_enginePaused) {
 	return;
+    }
+
+    if (paused && userPause) {
+	fadeOut ({ this });
+    } else if (!paused) {
+	this->m_fade.fadeIn ();
+	this->m_fadeTick = std::chrono::steady_clock::now ();
+
+	if (!s_fadeEnabled) {
+	    this->m_fade.reset ();
+	    this->sendVolume ();
+	}
     }
 
     this->m_enginePaused = paused;
@@ -591,6 +672,7 @@ void GLPlayer::render () const {
 	}
     }
 
+    this->tickFade ();
     this->pumpEvents (0.0);
 
     // mpv only hands out its next frame once the update flags were collected, without this playback stalls
@@ -846,7 +928,8 @@ void GLPlayer::init () {
     const auto [loopA, loopB] = abLoopPoints (this->m_segments);
     mpv_set_property_string (this->m_handle, "ab-loop-a", loopA.c_str ());
     mpv_set_property_string (this->m_handle, "ab-loop-b", loopB.c_str ());
-    mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
+    this->m_sentVolume = this->m_volume * this->m_fade.gain ();
+    mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_sentVolume);
     mpv_set_property (this->m_handle, "speed", MPV_FORMAT_DOUBLE, &this->m_speed);
     this->observePosition ();
 

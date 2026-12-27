@@ -286,6 +286,11 @@ public:
 	    std::optional<int> ambientVolume;
 	    HRTF_MODE hrtf;
 	    WallpaperEngine::Audio::AudioInput input;
+
+	    struct {
+		bool enabled;
+		int durationMs;
+	    } fade;
 	} audio;
 
 	struct {
@@ -420,6 +425,10 @@ public:
             .ambientVolume = std::nullopt,
             .hrtf = HRTF_AUTO,
             .input = {},
+            .fade = {
+                .enabled = true,
+                .durationMs = 300,
+            },
         },
         .leds = {
             .enabled = false,
