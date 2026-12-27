@@ -20,7 +20,9 @@
 #include "WallpaperEngine/Audio/Drivers/SDLAudioDriver.h"
 
 #include "WallpaperEngine/Input/InputContext.h"
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/WebBrowser/WebBrowserContext.h"
+#endif
 
 #include "WallpaperEngine/Data/JSON.h"
 #include "WallpaperEngine/Data/Model/Types.h"
@@ -50,7 +52,9 @@ public:
     void show ();
     void signal (int signal);
 
+#ifndef LWE_DISABLE_WEB
     void runWebHost ();
+#endif
 
     [[nodiscard]] const std::map<std::string, ProjectUniquePtr>& getBackgrounds () const;
     [[nodiscard]] bool isProjectLoaded (uint64_t projectId) const;
@@ -270,7 +274,9 @@ private:
     std::unique_ptr<WallpaperEngine::Render::Drivers::VideoDriver> m_videoDriver = nullptr;
     std::unique_ptr<WallpaperEngine::Render::RenderContext> m_renderContext = nullptr;
     std::unique_ptr<WallpaperEngine::Render::Drivers::Detectors::FullScreenDetector> m_fullScreenDetector = nullptr;
+#ifndef LWE_DISABLE_WEB
     std::unique_ptr<WallpaperEngine::WebBrowser::WebBrowserContext> m_browserContext = nullptr;
+#endif
     std::unique_ptr<WallpaperEngine::Media::MediaSource> m_mediaSource = nullptr;
     std::mt19937 m_playlistRng { std::random_device {}() };
     std::atomic<bool> m_hotswapRequested { false };

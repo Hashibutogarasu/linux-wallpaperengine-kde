@@ -28,7 +28,9 @@
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 #include "WallpaperEngine/Render/Wallpapers/CSplat.h"
 #include "WallpaperEngine/Render/Wallpapers/CVideo.h"
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
+#endif
 #include "WallpaperEngine/Scripting/LocalStorage.h"
 
 #include "WallpaperEngine/Data/Dumpers/StringPrinter.h"
@@ -41,11 +43,13 @@
 #include "WallpaperEngine/FileSystem/Adapters/MediaCover.h"
 #include "WallpaperEngine/Media/DBusMediaSource.h"
 
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/WebBrowser/CEF/BrowserClient.h"
 #include "WallpaperEngine/WebBrowser/CEF/PageBridge.h"
 #include "WallpaperEngine/WebBrowser/CEF/SharedMemoryRenderHandler.h"
 #include "WallpaperEngine/WebBrowser/IPC/WebHostSharedMemory.h"
 #include "include/cef_browser.h"
+#endif
 
 #if DEMOMODE
 #include "recording.h"
@@ -81,8 +85,13 @@ bool takesPropertiesLive (const Project& project, const WallpaperEngine::Render:
 	return false;
     }
 
+#ifndef LWE_DISABLE_WEB
     return (project.wallpaper->is<Scene> () && wallpaper->is<CScene> ())
 	|| (project.wallpaper->is<Web> () && (wallpaper->is<CWeb> () || wallpaper->is<CSplat> ()));
+#else
+    return (project.wallpaper->is<Scene> () && wallpaper->is<CScene> ())
+	|| (project.wallpaper->is<Web> () && wallpaper->is<CSplat> ());
+#endif
 }
 
 // new property values reach a scene's scripts and a page's host only when they are told
@@ -94,9 +103,12 @@ void announceProperties (
 
     if (wallpaper.is<CScene> ()) {
 	wallpaper.as<CScene> ()->getScriptEngine ().notifyUserPropertiesChanged (names);
-    } else if (wallpaper.is<CWeb> ()) {
+    }
+#ifndef LWE_DISABLE_WEB
+    else if (wallpaper.is<CWeb> ()) {
 	wallpaper.as<CWeb> ()->setPropertyOverrides (values);
     }
+#endif
 }
 
 // a layers=1 or effects=1 line with empty lists asks for what a clean build already has

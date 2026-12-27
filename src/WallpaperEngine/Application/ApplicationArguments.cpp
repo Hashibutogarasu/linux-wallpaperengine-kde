@@ -64,8 +64,20 @@ void ApplicationContext::loadSettingsFromArgv () {
     this->addDebuggingArguments (program);
     addUsageExamples (program);
 
+    std::vector<std::string> arguments;
+
+    for (int index = 0; index < this->m_argc; index++) {
+	const std::string argument = this->m_argv[index];
+
+	if (argument == "--offset" && index + 1 < this->m_argc && this->m_argv[index + 1][0] == '-') {
+	    arguments.push_back (argument + "=" + this->m_argv[++index]);
+	} else {
+	    arguments.push_back (argument);
+	}
+    }
+
     try {
-	program.parse_known_args (this->m_argc, this->m_argv);
+	program.parse_known_args (arguments);
 
 	this->applyParsedSettings ();
     } catch (const std::runtime_error& e) {
@@ -509,8 +521,6 @@ void ApplicationContext::addPlacementArguments (argparse::ArgumentParser& backgr
 	    "effect where nothing is being cropped. This applies to the previous --window, --screen-root, or "
 	    "--screen-span output, or the default background if no other background is specified"
 	)
-	// "-1,0" would otherwise look like another option to argparse
-	.allow_optional_like_value ()
 	.action ([this, &lastScreen] (const std::string& value) -> void {
 	    placeValue (
 		this->settings, lastScreen, this->settings.general.screenOffsets, &SpanGroup::offset,

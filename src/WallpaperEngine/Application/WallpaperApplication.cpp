@@ -33,7 +33,9 @@
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 #include "WallpaperEngine/Render/Wallpapers/CSplat.h"
 #include "WallpaperEngine/Render/Wallpapers/CVideo.h"
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
+#endif
 #include "WallpaperEngine/Scripting/LocalStorage.h"
 
 #include "WallpaperEngine/Data/Dumpers/StringPrinter.h"
@@ -46,11 +48,13 @@
 #include "WallpaperEngine/FileSystem/Adapters/MediaCover.h"
 #include "WallpaperEngine/Media/DBusMediaSource.h"
 
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/WebBrowser/CEF/BrowserClient.h"
 #include "WallpaperEngine/WebBrowser/CEF/PageBridge.h"
 #include "WallpaperEngine/WebBrowser/CEF/SharedMemoryRenderHandler.h"
 #include "WallpaperEngine/WebBrowser/IPC/WebHostSharedMemory.h"
 #include "include/cef_browser.h"
+#endif
 
 #if DEMOMODE
 #include "recording.h"
@@ -1427,12 +1431,14 @@ void WallpaperApplication::setupSoundVolume () {
 }
 
 void WallpaperApplication::setupBrowser () {
+#ifndef LWE_DISABLE_WEB
     // CEF allows one CefInitialize/CefShutdown per process, so only the --web-host process hosts it
     if (!this->m_context.settings.general.webHost || this->m_browserContext) {
 	return;
     }
 
     this->m_browserContext = std::make_unique<WebBrowser::WebBrowserContext> (*this);
+#endif
 }
 
 void WallpaperApplication::setupOutput () {

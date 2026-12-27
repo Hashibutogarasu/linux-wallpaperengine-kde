@@ -9,6 +9,9 @@
   wayland-scanner,
   binutils,
   glm,
+  glslang,
+  spirv-cross,
+  argparse,
   glfw,
   glew,
   freeglut,
@@ -40,23 +43,14 @@
   icu,
   llhttp,
   hdrhistogram_c,
-  nss,
-  nspr,
-  cups,
-  at-spi2-atk,
-  at-spi2-core,
-  atk,
   libdrm,
   mesa,
   libgbm,
   systemdLibs,
   alsa-lib,
-  pango,
-  cairo,
   glib,
   expat,
   libva,
-  vulkan-loader,
   pipewire,
   qt6,
   src,
@@ -137,43 +131,6 @@ let
     '';
   };
 
-  # the web helper links nothing but libcef.so, and ld finds the libraries libcef.so needs only through -rpath-link
-  cefLibraries = lib.makeLibraryPath (
-    [
-      glib
-      nss
-      nspr
-      dbus
-      atk
-      at-spi2-atk
-      at-spi2-core
-      cups
-      libgbm
-      expat
-      libxkbcommon
-      pango
-      cairo
-      alsa-lib
-      systemdLibs
-    ]
-    ++ (with xorg; [
-      libX11
-      libXcomposite
-      libXdamage
-      libXext
-      libXfixes
-      libXrandr
-      libxcb
-    ])
-  );
-
-  # the version CMakeLists.txt pins, CMake's DownloadCEF finds the archive already in its folder
-  cefVersion = "156.0.14+g4fa4ab5+chromium-156.0.8078.48";
-  cefArchive = "cef_binary_${cefVersion}_linux64_minimal.tar.bz2";
-  cef = fetchurl {
-    url = "https://cef-builds.spotifycdn.com/${lib.replaceStrings [ "+" ] [ "%2B" ] cefArchive}";
-    hash = "sha256-QZGskgqRoFLroEr7btgw1HrtRqPiRsQ0ovBiwjWI3Io=";
-  };
 in
 stdenv.mkDerivation {
   pname = "linux-wallpaperengine-kde";
@@ -191,6 +148,9 @@ stdenv.mkDerivation {
 
   buildInputs = [
     glm
+    glslang
+    spirv-cross
+    argparse
     glfw
     glew
     freeglut
@@ -210,19 +170,11 @@ stdenv.mkDerivation {
     libxkbcommon
     gmp
     libnode
-    nss
-    nspr
-    cups
-    at-spi2-atk
-    at-spi2-core
-    atk
     libdrm
     mesa
     libgbm
     systemdLibs
     alsa-lib
-    pango
-    cairo
     glib
     expat
   ]
@@ -245,10 +197,8 @@ stdenv.mkDerivation {
     qt6.qtwayland
   ];
 
-  # loaded at runtime with dlopen (GL dispatch, Vulkan for CEF, VA-API, the audio backends SDL picks)
   runtimeDependencies = map lib.getLib [
     libglvnd
-    vulkan-loader
     libva
     libpulseaudio
     pipewire
@@ -260,29 +210,24 @@ stdenv.mkDerivation {
   cmakeFlags = [
     (lib.cmakeBool "DISABLE_KDE_FEATURES" disableKdeFeatures)
     (lib.cmakeBool "LWE_DISABLE_EDITOR" (!withEditor))
+    (lib.cmakeBool "LWE_DISABLE_WEB" true)
     (lib.cmakeFeature "CMAKE_BUILD_TYPE" "Release")
     (lib.cmakeFeature "V8_INCLUDE_DIR" "${libnode}/include/node")
-    # relative, package_release.sh installs into a prefix of its own
     (lib.cmakeFeature "CMAKE_INSTALL_LIBDIR" "lib")
-    (lib.cmakeFeature "CMAKE_EXE_LINKER_FLAGS" "-Wl,-rpath-link,${cefLibraries}")
+    (lib.cmakeFeature "CMAKE_EXE_LINKER_FLAGS" "-fuse-ld=gold")
+    (lib.cmakeFeature "CMAKE_SHARED_LINKER_FLAGS" "-fuse-ld=gold")
+    (lib.cmakeFeature "CMAKE_MODULE_LINKER_FLAGS" "-fuse-ld=gold")
   ];
-
-  # the CEF wrapper library builds with -Werror and defines its own _FORTIFY_SOURCE
-  hardeningDisable = [ "fortify" "fortify3" ];
 
   preConfigure = ''
     # node installs only the versioned libnode.so.<abi>
     cmakeFlagsArray+=("-DV8_LIBRARY=$(echo ${libnode}/lib/libnode.so.*)")
-    mkdir -p build/cef
-    ln -s ${cef} build/cef/${cefArchive}
   '';
 
-  # the same file set as the release tarballs, the install tree also carries the vendored libraries' tools
   installPhase = ''
     runHook preInstall
-    bash ../tools/package_release.sh . linux-wallpaperengine-kde "$TMPDIR/dist"
-    mkdir -p $out/opt $out/bin
-    tar -xzf "$TMPDIR/dist/linux-wallpaperengine-kde.tar.gz" -C $out/opt
+    mkdir -p $out/opt/linux-wallpaperengine-kde $out/bin
+    cmake --install . --prefix $out/opt/linux-wallpaperengine-kde
     ln -s $out/opt/linux-wallpaperengine-kde/linux-wallpaperengine $out/bin/linux-wallpaperengine
     cp -r $out/opt/linux-wallpaperengine-kde/share $out/share
     ${lib.optionalString withEditor ''
