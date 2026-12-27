@@ -1,6 +1,9 @@
 #pragma once
 
 #include "MemoryStreamProtocol.h"
+#include "WallpaperEngine/AudioFade/FadeFilter.h"
+#include "WallpaperEngine/AudioFade/LoopCrossfade.h"
+#include "WallpaperEngine/AudioFade/VolumeRamp.h"
 #include "WallpaperEngine/Render/RenderContext.h"
 #include "WallpaperEngine/VideoPlayback/VideoSegment.h"
 
@@ -12,6 +15,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
 class GLPlayer : public Helpers::ContextAware {
@@ -64,6 +68,10 @@ public:
      */
     static void advanceFrame ();
     static void setGlobalPause (bool paused);
+    static bool beginFadeOut ();
+    static void cancelFadeOut ();
+    static void configureFade (bool enabled, int durationMs);
+    static void configureLoopCrossfade (bool enabled, int durationMs);
 
     int getWidth () const;
     int getHeight () const;
@@ -96,6 +104,16 @@ private:
     void onTimePosition (const mpv_event_property& property) const;
     void onFileLoaded () const;
     void applyPause () const;
+    void sendVolume () const;
+    void tickFade () const;
+    double loopGain () const;
+    void updateLoopCrossfade () const;
+    bool ensureBlendResources () const;
+    void captureHeldFrame () const;
+    void blendHeldFrame () const;
+    void releaseBlendResources () const;
+    bool needsFadeOut () const;
+    static void fadeOut (const std::vector<const GLPlayer*>& players);
     void play ();
     void setSource (MemoryStreamProtocolUniquePtr source);
     void setSource (const std::filesystem::path& file);
@@ -111,6 +129,20 @@ protected:
     mpv_handle* m_handle = nullptr;
     mpv_render_context* m_renderContext = nullptr;
     double m_volume = 0.0f;
+    mutable double m_sentVolume = 0.0;
+    mutable AudioFade::FadeFilter m_fade { 1000, 300 };
+    mutable AudioFade::VolumeRamp m_volumeRamp { 0.0 };
+    mutable AudioFade::LoopCrossfade m_loopFade;
+    mutable double m_duration = 0.0;
+    mutable double m_sentLoopGain = 1.0;
+    mutable GLuint m_heldTexture = GL_NONE;
+    mutable int64_t m_heldWidth = 0;
+    mutable int64_t m_heldHeight = 0;
+    mutable GLuint m_blendProgram = GL_NONE;
+    mutable GLuint m_blendVao = GL_NONE;
+    mutable bool m_blendFailed = false;
+    mutable bool m_hasHeld = false;
+    mutable std::chrono::steady_clock::time_point m_fadeTick {};
     double m_speed = 1.0;
     bool m_muted = false;
     bool m_paused = false;
@@ -145,6 +177,10 @@ protected:
     static std::unordered_set<GLPlayer*> s_players;
     static uint64_t s_frame;
     static bool s_globalPause;
+    static bool s_fadeEnabled;
+    static int s_fadeDurationMs;
+    static bool s_loopCrossfadeEnabled;
+    static int s_loopCrossfadeMs;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

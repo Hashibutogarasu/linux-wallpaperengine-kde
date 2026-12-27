@@ -15,7 +15,9 @@
 #include "WallpaperEngine/Render/Wallpapers/CSplat.h"
 #include "WallpaperEngine/Render/Wallpapers/CStillImage.h"
 #include "WallpaperEngine/Render/Wallpapers/CVideo.h"
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
+#endif
 
 #include "WallpaperEngine/Data/Model/Project.h"
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
@@ -815,12 +817,14 @@ void CWallpaper::setImageAdjustments (const ImageAdjustments& adjustments) {
     this->m_flipHorizontal = adjustments.flipHorizontal.value_or (false);
 
     // only scenes and videos have these in Wallpaper Engine
+#ifndef LWE_DISABLE_WEB
     if (this->is<Wallpapers::CWeb> ()) {
 	this->m_colorEnabled = false;
 	this->m_flipHorizontal = false;
 	this->loadLut ("");
 	return;
     }
+#endif
 
     this->loadLut (adjustments.filter.value_or (""));
 }
@@ -988,11 +992,17 @@ std::unique_ptr<CWallpaper> CWallpaper::fromWallpaper (
 	}
     }
 
+#ifndef LWE_DISABLE_WEB
     if (wallpaper.is<Web> ()) {
 	return std::make_unique<WallpaperEngine::Render::Wallpapers::CWeb> (
 	    wallpaper, context, audioContext, resolvedBackgroundPath, scalingMode, clampMode, maxRenderSize
 	);
     }
+#else
+    if (wallpaper.is<Web> ()) {
+	sLog.exception ("Web wallpapers are not supported, this build has no web support");
+    }
+#endif
 
     sLog.exception ("Unsupported wallpaper type");
 }

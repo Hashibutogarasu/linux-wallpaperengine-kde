@@ -92,13 +92,26 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
 # scene scripts run on V8 from the system's Node.js library, like WE's scenescript64.dll
 find_package(V8 10.2 REQUIRED)
+find_package(glslang CONFIG REQUIRED)
+find_package(spirv_cross_core CONFIG REQUIRED)
+find_package(spirv_cross_glsl CONFIG REQUIRED)
+find_package(argparse CONFIG REQUIRED)
+find_path(LWE_GLSLANG_INCLUDE_DIR NAMES SPIRV/GlslangToSpv.h PATH_SUFFIXES glslang REQUIRED)
+find_path(LWE_SPIRV_CROSS_INCLUDE_DIR NAMES spirv_glsl.hpp PATH_SUFFIXES spirv_cross REQUIRED)
 
-set(ENABLE_OPT OFF)
-set(SPIRV_CROSS_FORCE_PIC ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(KISSFFT_TEST OFF)
 set(KISSFFT_TOOLS OFF)
 
+option(LWE_DISABLE_WEB "Build without Web wallpapers, which leaves out the Chromium Embedded Framework" OFF)
+if(LWE_DISABLE_WEB)
+    add_compile_definitions(LWE_DISABLE_WEB)
+    set(LWE_CEF_LIBRARIES)
+else()
+    set(LWE_CEF_LIBRARIES libcef_lib libcef_dll_wrapper)
+endif()
+
+if(NOT LWE_DISABLE_WEB)
 set(CEF_VERSION "156.0.14+g4fa4ab5+chromium-156.0.8078.48")
 # SHA256 of the archives for that version, a CEF_SHA256_<platform> per distribution that is pinned (bump with CEF_VERSION)
 set(CEF_SHA256_linux64_minimal "4191ac920a91a052eba04afb6ed830d47aed46a3e246c434a2f062c23588dc8a")
@@ -182,6 +195,7 @@ list(APPEND CEF_CXX_COMPILER_FLAGS -std=c++20)
 list(APPEND CEF_EXE_LINKER_FLAGS -rdynamic)
 # remove the vulkan library from the files to copy so it doesn't fail after removing it
 list(REMOVE_ITEM CEF_BINARY_FILES libvulkan.so.1)
+endif()
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/output)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/lib)
@@ -192,14 +206,12 @@ set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
 set(CMAKE_INSTALL_RPATH "\$ORIGIN;\$ORIGIN/lib;\$ORIGIN/lib64")
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH FALSE)
 
-add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
-add_subdirectory(src/External/glslang-WallpaperEngine glslang)
-# SPIRV-Cross and kissfft want CMake < 3.13, the options set above only stick with CMP0077 NEW
+if(NOT LWE_DISABLE_WEB)
+    add_subdirectory(${CEF_LIBCEF_DLL_WRAPPER_PATH} libcef_dll_wrapper)
+endif()
 set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)
-# EXCLUDE_FROM_ALL keeps their install rules (headers, cmake and pkg-config files, SPIRV-Cross' libraries and CLI) out of
-# the prefix, the targets we link still get built
-add_subdirectory(src/External/SPIRV-Cross-WallpaperEngine spirv-cross EXCLUDE_FROM_ALL)
 add_subdirectory(src/External/kissfft kissfft EXCLUDE_FROM_ALL)
+add_subdirectory(src/WallpaperEngine/AudioFade audiofade)
 unset(CMAKE_POLICY_DEFAULT_CMP0077)
 # only msdfgen's core is needed, its own CMake project pulls in vcpkg/skia/tinyxml
 file(GLOB MSDFGEN_CORE_SOURCES src/External/msdfgen/core/*.cpp)
@@ -215,7 +227,6 @@ add_library(lwe-jpeg9 STATIC ${LWE_JPEG9_SOURCES})
 set_target_properties(lwe-jpeg9 PROPERTIES POSITION_INDEPENDENT_CODE ON C_VISIBILITY_PRESET hidden)
 target_include_directories(lwe-jpeg9 PUBLIC src/External/libjpeg9)
 target_compile_options(lwe-jpeg9 PRIVATE -w)
-add_subdirectory(src/External/argparse argparse)
 if(BUILD_TESTING)
     add_subdirectory(src/External/Catch2)
 endif()
@@ -415,12 +426,14 @@ if(NOT WAYLAND_SUPPORT_FOUND AND NOT X11_SUPPORT_FOUND)
     message(WARNING "No window server detected at build time. You will only be able to preview backgrounds")
 endif()
 
-add_library(ceflib SHARED IMPORTED)
-set_target_properties(ceflib
-        PROPERTIES IMPORTED_LOCATION ${TARGET_OUTPUT_DIRECTORY}/libcef.so)
+if(NOT LWE_DISABLE_WEB)
+    add_library(ceflib SHARED IMPORTED)
+    set_target_properties(ceflib
+            PROPERTIES IMPORTED_LOCATION ${TARGET_OUTPUT_DIRECTORY}/libcef.so)
 
-ADD_LOGICAL_TARGET(libcef_lib "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
-PRINT_CEF_CONFIG()
+    ADD_LOGICAL_TARGET(libcef_lib "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
+    PRINT_CEF_CONFIG()
+endif()
 
 set(WPENGINE_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(WPENGINE_BUILTINS_JS "${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Scripting/resources/builtins.js")
@@ -443,8 +456,9 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WPENGINE_DEFAU
 include_directories(
     ${WPENGINE_GENERATED_DIR}
     src
-    src/External/glslang-WallpaperEngine
-    src/External/SPIRV-Cross-WallpaperEngine
+    ${LWE_GLSLANG_INCLUDE_DIR}
+    ${LWE_GLSLANG_INCLUDE_DIR}/..
+    ${LWE_SPIRV_CROSS_INCLUDE_DIR}
     src/External/MimeTypes
     src/External/nanosvg
     src/External/json/include
@@ -476,6 +490,7 @@ set(COMMON_SOURCES
 
     src/WallpaperEngine/Application/ApplicationArguments.cpp
     src/WallpaperEngine/Application/ApplicationContext.cpp
+    src/WallpaperEngine/Application/BackgroundHandoff.cpp
     src/WallpaperEngine/Application/ApplicationContext.h
     src/WallpaperEngine/Application/WallpaperApplication.cpp
     src/WallpaperEngine/Application/WallpaperApplicationHotswap.cpp
@@ -958,6 +973,32 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Maths.h
     src/WallpaperEngine/Maths.cpp)
 
+if(LWE_DISABLE_WEB)
+    if(BUILD_TESTING)
+        message(FATAL_ERROR "LWE_DISABLE_WEB cannot be combined with BUILD_TESTING, the tests cover the web host")
+    endif()
+    list(REMOVE_ITEM COMMON_SOURCES
+        src/WallpaperEngine/Application/WallpaperApplicationWebHost.cpp
+        src/WallpaperEngine/Render/Wallpapers/CWeb.h
+        src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
+        src/WallpaperEngine/WebBrowser/CEF/SharedMemoryRenderHandler.cpp
+        src/WallpaperEngine/WebBrowser/CEF/SharedMemoryRenderHandler.h
+        src/WallpaperEngine/WebBrowser/CEF/BrowserClient.cpp
+        src/WallpaperEngine/WebBrowser/CEF/PageBridge.cpp
+        src/WallpaperEngine/WebBrowser/CEF/PageBridge.h
+        src/WallpaperEngine/WebBrowser/CEF/BrowserClient.h
+        src/WallpaperEngine/WebBrowser/CEF/BrowserApp.cpp
+        src/WallpaperEngine/WebBrowser/CEF/BrowserApp.h
+        src/WallpaperEngine/WebBrowser/CEF/SubprocessApp.cpp
+        src/WallpaperEngine/WebBrowser/CEF/SubprocessApp.h
+        src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandlerFactory.cpp
+        src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandlerFactory.h
+        src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandler.cpp
+        src/WallpaperEngine/WebBrowser/CEF/WPSchemeHandler.h
+        src/WallpaperEngine/WebBrowser/WebBrowserContext.cpp
+        src/WallpaperEngine/WebBrowser/WebBrowserContext.h)
+endif()
+
 if(BUILD_TESTING)
     add_executable(
         tests
@@ -997,6 +1038,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/JsonVectorParsing.cpp
         src/WallpaperEngine/Testing/Cases/ModuleNamespaceTiming.cpp
         src/WallpaperEngine/Testing/Cases/AudioSensitivity.cpp
+        src/WallpaperEngine/Testing/Cases/AudioFade.cpp
         src/WallpaperEngine/Testing/Cases/ThumbnailPalette.cpp
         src/WallpaperEngine/Testing/Cases/WebCompat.cpp
         src/WallpaperEngine/Testing/Cases/TexturePatches.cpp
@@ -1087,7 +1129,11 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ScriptNewBuiltins.cpp
         src/WallpaperEngine/Testing/Cases/ScriptEnumValues.cpp
         src/WallpaperEngine/Testing/Cases/ScriptVectorValues.cpp
-        src/WallpaperEngine/Testing/Cases/ProjectScenes.cpp)
+        src/WallpaperEngine/Testing/Cases/ProjectScenes.cpp
+        src/WallpaperEngine/Testing/Cases/PlasmaHelper.cpp
+        src/WallpaperEngine/Testing/Cases/BackgroundHandoff.cpp)
+    target_compile_definitions(tests PRIVATE
+        LWE_PLASMA_HELPER="${CMAKE_CURRENT_SOURCE_DIR}/plasma/linux-wallpaperengine-plasma")
 endif()
 
 # the one file that derives from a V8 class: libnode is built without RTTI and exports no typeinfo of V8's classes
@@ -1135,14 +1181,15 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${X11_LIBRARIES}
     ${DBUS_LIBRARIES}
     kissfft
+    lwe-audio-fade
     lwe-jpeg9
-    glslang
+    glslang::glslang
+    glslang::SPIRV
     spirv-cross-core
     spirv-cross-glsl
     glfw
-    libcef_lib
-    libcef_dll_wrapper
-    argparse
+    ${LWE_CEF_LIBRARIES}
+    argparse::argparse
     V8::V8)
 
 if (BUILD_TESTING)
@@ -1165,14 +1212,15 @@ if (BUILD_TESTING)
         ${X11_LIBRARIES}
         ${DBUS_LIBRARIES}
         kissfft
+        lwe-audio-fade
         lwe-jpeg9
-        glslang
+        glslang::glslang
+        glslang::SPIRV
         spirv-cross-core
         spirv-cross-glsl
         glfw
-        libcef_lib
-        libcef_dll_wrapper
-        argparse
+        ${LWE_CEF_LIBRARIES}
+        argparse::argparse
         V8::V8)
 endif()
 
@@ -1187,12 +1235,7 @@ foreach(SHADER_CACHE_SOURCE ${SHADER_CACHE_SOURCES})
     string(APPEND SHADER_CACHE_ID ${SHADER_CACHE_HASH})
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SHADER_CACHE_SOURCE})
 endforeach()
-foreach(SHADER_CACHE_DEP glslang-WallpaperEngine SPIRV-Cross-WallpaperEngine)
-    execute_process(
-        COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR}/src/External/${SHADER_CACHE_DEP} rev-parse HEAD
-        OUTPUT_VARIABLE SHADER_CACHE_REVISION OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-    string(APPEND SHADER_CACHE_ID ${SHADER_CACHE_REVISION})
-endforeach()
+string(APPEND SHADER_CACHE_ID ${glslang_DIR} ${spirv_cross_glsl_DIR})
 string(SHA256 SHADER_CACHE_ID "${SHADER_CACHE_ID}")
 target_compile_definitions(linux-wallpaperengine-lib PRIVATE "LWE_SHADER_CACHE_ID=\"${SHADER_CACHE_ID}\"")
 target_compile_definitions(linux-wallpaperengine-lib PUBLIC ERRORONLY=${ERRORONLY})
@@ -1228,8 +1271,9 @@ endif()
 
 target_include_directories(linux-wallpaperengine-lib PUBLIC
     src
-    src/External/glslang-WallpaperEngine
-    src/External/SPIRV-Cross-WallpaperEngine
+    ${LWE_GLSLANG_INCLUDE_DIR}
+    ${LWE_GLSLANG_INCLUDE_DIR}/..
+    ${LWE_SPIRV_CROSS_INCLUDE_DIR}
     src/External/MimeTypes
     src/External/nanosvg
     src/External/json/include
@@ -1246,10 +1290,11 @@ target_include_directories(linux-wallpaperengine-lib PUBLIC
     ${X11_INCLUDES}
     ${WAYLAND_OUTPUT_DIR})
 
-COPY_FILES(linux-wallpaperengine-lib "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
-COPY_FILES(linux-wallpaperengine-lib "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
-# remove the vulkan lib as chromium includes a broken libvulkan.so.1 with it
-file(REMOVE "${CEF_BINARY_DIR}/libvulkan.so.1")
+if(NOT LWE_DISABLE_WEB)
+    COPY_FILES(linux-wallpaperengine-lib "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
+    COPY_FILES(linux-wallpaperengine-lib "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
+    file(REMOVE "${CEF_BINARY_DIR}/libvulkan.so.1")
+endif()
 set_target_properties(linux-wallpaperengine-lib PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
 
@@ -1264,9 +1309,10 @@ target_link_options(linux-wallpaperengine-lib PRIVATE -Wl,-z,relro,-z,now)
 # Debugging/ThreadSafety.h carries the lock annotations, only clang checks them
 target_compile_options(linux-wallpaperengine-lib PRIVATE $<$<CXX_COMPILER_ID:Clang>:-Wthread-safety>)
 
-add_dependencies(linux-wallpaperengine-lib libcef_dll_wrapper glslang spirv-cross-core spirv-cross-glsl)
-# CEF's SET_EXECUTABLE_TARGET_PROPERTIES without C++ flags on C files
-REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(linux-wallpaperengine-lib)
+if(NOT LWE_DISABLE_WEB)
+    add_dependencies(linux-wallpaperengine-lib libcef_dll_wrapper)
+    REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(linux-wallpaperengine-lib)
+endif()
 # after CEF's options, the compilers keep the last of -fstack-protector and -fstack-protector-strong
 target_compile_options(linux-wallpaperengine-lib PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:-fstack-protector-strong>)
@@ -1386,22 +1432,24 @@ if(NOT LWE_DISABLE_EDITOR)
     install(FILES resources/lwe-editor.desktop DESTINATION share/applications)
 endif()
 
-add_executable(linux-wallpaperengine-web-helper
-    src/web_helper.cpp
-    src/WallpaperEngine/WebBrowser/CEF/SubprocessApp.cpp)
+if(NOT LWE_DISABLE_WEB)
+    add_executable(linux-wallpaperengine-web-helper
+        src/web_helper.cpp
+        src/WallpaperEngine/WebBrowser/CEF/SubprocessApp.cpp)
 
-target_include_directories(linux-wallpaperengine-web-helper PRIVATE
-    src
-    ${CEF_INCLUDE_PATH}
-    ${CMAKE_SOURCE_DIR})
+    target_include_directories(linux-wallpaperengine-web-helper PRIVATE
+        src
+        ${CEF_INCLUDE_PATH}
+        ${CMAKE_SOURCE_DIR})
 
-target_link_libraries(linux-wallpaperengine-web-helper PRIVATE
-    libcef_lib
-    libcef_dll_wrapper
-    ${CMAKE_DL_LIBS})
+    target_link_libraries(linux-wallpaperengine-web-helper PRIVATE
+        libcef_lib
+        libcef_dll_wrapper
+        ${CMAKE_DL_LIBS})
 
-add_dependencies(linux-wallpaperengine-web-helper libcef_dll_wrapper)
-REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(linux-wallpaperengine-web-helper)
+    add_dependencies(linux-wallpaperengine-web-helper libcef_dll_wrapper)
+    REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(linux-wallpaperengine-web-helper)
+endif()
 
 # unloads the engine's KWin scripts once the engine is gone, however it went; libdbus only (the engine is over 100 MB
 # resident), next to the engine like the web helper
@@ -1432,9 +1480,12 @@ add_dependencies(gnome-shell-extension linux-wallpaperengine-gnome-helper)
 add_dependencies(linux-wallpaperengine gnome-shell-extension)
 
 # install(TARGETS) so CMake replaces the build-time RPATH
-install(TARGETS linux-wallpaperengine linux-wallpaperengine-web-helper
+install(TARGETS linux-wallpaperengine
     RUNTIME DESTINATION .
 )
+if(NOT LWE_DISABLE_WEB)
+    install(TARGETS linux-wallpaperengine-web-helper RUNTIME DESTINATION .)
+endif()
 if(KDE_FEATURES_ENABLED)
     install(TARGETS linux-wallpaperengine-kwin-janitor RUNTIME DESTINATION .)
 endif()
@@ -1446,6 +1497,10 @@ install(TARGETS kissfft LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 
 install(DIRECTORY resources/icons/hicolor DESTINATION share/icons)
 install(FILES resources/linux-wallpaperengine.desktop DESTINATION share/applications)
+if(KDE_FEATURES_ENABLED)
+    install(PROGRAMS plasma/linux-wallpaperengine-plasma DESTINATION .)
+    install(DIRECTORY plasma/wallpaper/ DESTINATION share/plasma/wallpapers/org.linuxwallpaperengine.kde)
+endif()
 
 install(DIRECTORY ${TARGET_OUTPUT_DIRECTORY}/ DESTINATION . USE_SOURCE_PERMISSIONS
     PATTERN "linux-wallpaperengine" EXCLUDE

@@ -218,6 +218,8 @@ public:
 	    uint32_t webHostHeight = 0;
 	    std::optional<std::filesystem::path> controlFile;
 	    std::optional<std::filesystem::path> pauseFile;
+	    std::optional<std::filesystem::path> backgroundFile;
+	    int backgroundFadeMs = 800;
 	} general;
 
 	struct {
@@ -286,6 +288,16 @@ public:
 	    std::optional<int> ambientVolume;
 	    HRTF_MODE hrtf;
 	    WallpaperEngine::Audio::AudioInput input;
+
+	    struct {
+		bool enabled;
+		int durationMs;
+	    } fade;
+
+	    struct {
+		bool enabled;
+		int durationMs;
+	    } loopCrossfade;
 	} audio;
 
 	struct {
@@ -362,6 +374,8 @@ public:
             .webHostHeight = 0,
             .controlFile = std::nullopt,
             .pauseFile = std::nullopt,
+            .backgroundFile = std::nullopt,
+            .backgroundFadeMs = 800,
         },
         .render = {
             .mode = NORMAL_WINDOW,
@@ -420,6 +434,14 @@ public:
             .ambientVolume = std::nullopt,
             .hrtf = HRTF_AUTO,
             .input = {},
+            .fade = {
+                .enabled = true,
+                .durationMs = 300,
+            },
+            .loopCrossfade = {
+                .enabled = false,
+                .durationMs = 1000,
+            },
         },
         .leds = {
             .enabled = false,

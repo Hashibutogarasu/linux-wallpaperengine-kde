@@ -5,6 +5,7 @@
 #include <random>
 
 #include "WallpaperEngine/Application/ApplicationContext.h"
+#include "WallpaperEngine/Application/BackgroundHandoff.h"
 #include "WallpaperEngine/Application/FramePacer.h"
 #include "WallpaperEngine/Assets/AssetLocator.h"
 
@@ -20,7 +21,9 @@
 #include "WallpaperEngine/Audio/Drivers/SDLAudioDriver.h"
 
 #include "WallpaperEngine/Input/InputContext.h"
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/WebBrowser/WebBrowserContext.h"
+#endif
 
 #include "WallpaperEngine/Data/JSON.h"
 #include "WallpaperEngine/Data/Model/Types.h"
@@ -50,7 +53,9 @@ public:
     void show ();
     void signal (int signal);
 
+#ifndef LWE_DISABLE_WEB
     void runWebHost ();
+#endif
 
     [[nodiscard]] const std::map<std::string, ProjectUniquePtr>& getBackgrounds () const;
     [[nodiscard]] bool isProjectLoaded (uint64_t projectId) const;
@@ -147,6 +152,10 @@ private:
     void initializePlaylists ();
     void updatePlaylists ();
     void checkHotswapRequest ();
+    void serviceHandoff ();
+    [[nodiscard]] std::optional<std::string> backgroundProjectPath () const;
+    void showWallpaperOverBackground ();
+    void showBackgroundOverWallpaper ();
     void checkPauseFile ();
     void setUserPause (bool paused, bool cutPlayIn);
     struct OverrideSnapshot;
@@ -263,6 +272,10 @@ private:
     std::map<std::string, ActivePlaylist> m_activePlaylists {};
 
     std::unique_ptr<WallpaperEngine::Audio::Drivers::Detectors::AudioPlayingDetector> m_audioDetector = nullptr;
+    BackgroundHandoff m_handoff;
+    std::atomic<bool> m_stopSignalled { false };
+    std::vector<std::string> m_handoffScreens;
+    std::map<std::string, ProjectUniquePtr> m_backgroundProjects;
     std::unique_ptr<WallpaperEngine::Audio::AudioContext> m_audioContext = nullptr;
     std::unique_ptr<WallpaperEngine::Audio::Drivers::SDLAudioDriver> m_audioDriver = nullptr;
     std::unique_ptr<WallpaperEngine::Audio::Drivers::Recorders::PlaybackRecorder> m_audioRecorder = nullptr;
@@ -270,7 +283,9 @@ private:
     std::unique_ptr<WallpaperEngine::Render::Drivers::VideoDriver> m_videoDriver = nullptr;
     std::unique_ptr<WallpaperEngine::Render::RenderContext> m_renderContext = nullptr;
     std::unique_ptr<WallpaperEngine::Render::Drivers::Detectors::FullScreenDetector> m_fullScreenDetector = nullptr;
+#ifndef LWE_DISABLE_WEB
     std::unique_ptr<WallpaperEngine::WebBrowser::WebBrowserContext> m_browserContext = nullptr;
+#endif
     std::unique_ptr<WallpaperEngine::Media::MediaSource> m_mediaSource = nullptr;
     std::mt19937 m_playlistRng { std::random_device {}() };
     std::atomic<bool> m_hotswapRequested { false };

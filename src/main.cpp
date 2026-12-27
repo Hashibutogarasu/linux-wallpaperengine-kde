@@ -11,7 +11,9 @@
 #include "WallpaperEngine/Audio/Drivers/Recorders/PulseAudioPlaybackRecorder.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Scripting/JS.h"
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/WebBrowser/WebBrowserContext.h"
+#endif
 
 WallpaperEngine::Application::WallpaperApplication* app;
 static volatile std::sig_atomic_t hotswapWhileLoading = 0;
@@ -75,6 +77,7 @@ int main (int argc, char* argv[]) {
     WallpaperEngine::Scripting::JS::useNamedTimeZone ();
 
     try {
+#ifndef LWE_DISABLE_WEB
 	// --type=* is a Chromium child process of a --web-host, hand it to CEF right away
 	for (int i = 1; i < argc; i++) {
 	    const std::string_view arg = argv[i];
@@ -89,6 +92,7 @@ int main (int argc, char* argv[]) {
 
 	    return WallpaperEngine::WebBrowser::WebBrowserContext::runSubprocess (argc, argv);
 	}
+#endif
 
 	initLogging ();
 
@@ -149,10 +153,12 @@ int main (int argc, char* argv[]) {
 	    return 0;
 	}
 
+#ifndef LWE_DISABLE_WEB
 	if (appContext.settings.general.webHost) {
 	    app->runWebHost ();
 	    return 0;
 	}
+#endif
 
 	std::signal (SIGINT, signalhandler);
 	std::signal (SIGTERM, signalhandler);

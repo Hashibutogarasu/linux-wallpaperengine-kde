@@ -1,0 +1,296 @@
+#!/bin/sh
+
+set -u
+
+self=$(readlink -f "$0")
+here=$(dirname "$self")
+
+if [ -x "$here/linux-wallpaperengine" ]; then
+    engine="$here/linux-wallpaperengine"
+else
+    engine=linux-wallpaperengine
+fi
+
+state_dir="${XDG_RUNTIME_DIR:-/tmp}/linux-wallpaperengine-plasma"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/linux-wallpaperengine-plasma"
+
+ffmpeg_bin=ffmpeg
+
+action=${1:-}
+screen=${2:-}
+
+if [ -z "$action" ] || [ -z "$screen" ]; then
+    echo "usage: $0 start <screen> <file-or-folder> [scaling] [mute] [fps] [assets-dir] [volume] [fade] [loop-crossfade] | stop <screen> | thumbnail <file-or-folder>" >&2
+    exit 2
+fi
+
+key=$(printf '%s' "$screen" | tr -c 'A-Za-z0-9._-' '_')
+pid_file="$state_dir/$key.pid"
+cmd_file="$state_dir/$key.cmd"
+
+mkdir -p "$state_dir"
+
+running_pid() {
+    [ -f "$pid_file" ] || return 1
+    pid=$(cat "$pid_file" 2>/dev/null)
+    [ -n "$pid" ] && [ -d "/proc/$pid" ] || return 1
+    tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q linux-wallpaperengine || return 1
+    printf '%s' "$pid"
+}
+
+stop_engine() {
+    if pid=$(running_pid); then
+        kill "$pid" 2>/dev/null
+        i=0
+        while [ -d "/proc/$pid" ] && [ "$i" -lt 50 ]; do
+            sleep 0.1
+            i=$((i + 1))
+        done
+        [ -d "/proc/$pid" ] && kill -9 "$pid" 2>/dev/null
+    fi
+    rm -f "$pid_file" "$cmd_file" "$state_dir/$key.control"
+}
+
+find_assets() {
+    if [ -n "${LWE_STEAM_DIR+set}" ]; then
+        set -- "$LWE_STEAM_DIR"
+    else
+        set -- \
+            "$HOME/.steam/steam" \
+            "$HOME/.local/share/Steam" \
+            "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam" \
+            "$HOME/snap/steam/common/.local/share/Steam" \
+            /mnt/*/"Program Files (x86)"/Steam \
+            /run/media/"${USER:-}"/*/"Program Files (x86)"/Steam
+    fi
+
+    for steam in "$@"; do
+        if [ -d "$steam/steamapps/common/wallpaper_engine/assets" ]; then
+            printf '%s' "$steam/steamapps/common/wallpaper_engine/assets"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+user_background() {
+    rc="${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc"
+
+    [ -f "$rc" ] || return 1
+
+    url=$(LC_ALL=C awk -v plugin="org.linuxwallpaperengine.kde" '
+        /^\[/ { section = $0; next }
+        section ~ /^\[Containments\]\[[0-9]+\]$/ && /^wallpaperplugin=/ {
+            value = $0
+            sub(/^wallpaperplugin=/, "", value)
+            if (value == plugin) {
+                id = section
+                sub(/^\[Containments\]\[/, "", id)
+                sub(/\]$/, "", id)
+                ours[id] = 1
+            }
+            next
+        }
+        section ~ /^\[Containments\]\[[0-9]+\]\[Wallpaper\]\[org\.kde\.image\]\[General\]$/ && /^Image=/ {
+            id = section
+            sub(/^\[Containments\]\[/, "", id)
+            sub(/\].*$/, "", id)
+            value = $0
+            sub(/^Image=/, "", value)
+            image[id] = value
+        }
+        END {
+            for (id in ours) {
+                if (image[id] != "") {
+                    print image[id]
+                    exit
+                }
+            }
+        }
+    ' "$rc")
+
+    [ -n "$url" ] || return 1
+
+    case "$url" in
+        file://*) url=${url#file://} ;;
+    esac
+
+    path=$(printf '%s' "$url" | LC_ALL=C awk '{
+        out = ""
+        n = length($0)
+        i = 1
+        while (i <= n) {
+            c = substr($0, i, 1)
+            if (c == "%" && i + 2 <= n) {
+                hex = tolower(substr($0, i + 1, 2))
+                hi = index("0123456789abcdef", substr(hex, 1, 1)) - 1
+                lo = index("0123456789abcdef", substr(hex, 2, 1)) - 1
+                if (hi >= 0 && lo >= 0) {
+                    out = out sprintf("%c", hi * 16 + lo)
+                    i += 3
+                    continue
+                }
+            }
+            out = out c
+            i++
+        }
+        print out
+    }')
+
+    if [ -d "$path" ]; then
+        best=$(ls -S "$path/contents/images" 2>/dev/null | head -n 1)
+        [ -n "$best" ] || return 1
+        path="$path/contents/images/$best"
+    fi
+
+    [ -f "$path" ] || return 1
+
+    printf '%s' "$path"
+}
+
+write_background_file() {
+    background_file="$state_dir/$key.background"
+
+    if background_image=$(user_background) && background_folder=$(project_folder "$background_image"); then
+        printf '%s\n' "$background_folder" >"$background_file"
+        return 0
+    fi
+
+    rm -f "$background_file"
+    return 1
+}
+
+thumbnail() {
+    target=$1
+
+    if [ -d "$target" ]; then
+        for name in preview.jpg preview.jpeg preview.png preview.gif; do
+            if [ -f "$target/$name" ]; then
+                printf '%s' "$target/$name"
+                return 0
+            fi
+        done
+        return 1
+    fi
+
+    [ -f "$target" ] || return 1
+
+    hash=$(printf '%s' "$target" | cksum | cut -d' ' -f1)
+    out="$cache_dir/thumbnails/$hash.jpg"
+
+    if [ ! -s "$out" ]; then
+        mkdir -p "$cache_dir/thumbnails" || return 1
+        "$ffmpeg_bin" -v error -ss 1 -i "$target" -frames:v 1 -vf scale=320:-2 -y "$out" 2>/dev/null \
+            || "$ffmpeg_bin" -v error -i "$target" -frames:v 1 -vf scale=320:-2 -y "$out" 2>/dev/null \
+            || return 1
+    fi
+
+    [ -s "$out" ] && printf '%s' "$out"
+}
+
+json_escape() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+project_folder() {
+    target=$1
+
+    if [ -d "$target" ]; then
+        printf '%s' "$target"
+        return 0
+    fi
+
+    [ -f "$target" ] || return 1
+
+    case "$(printf '%s' "$target" | tr 'A-Z' 'a-z')" in
+        *.mp4 | *.mkv | *.webm | *.mov | *.avi | *.m4v | *.wmv) type=video ;;
+        *.png | *.jpg | *.jpeg | *.jfif | *.bmp) type=image ;;
+        *.gif) type=scene ;;
+        *.html) type=web ;;
+        *) return 1 ;;
+    esac
+
+    hash=$(printf '%s' "$target" | cksum | cut -d' ' -f1)
+    folder="$cache_dir/$hash"
+    name=$(basename "$target")
+
+    mkdir -p "$folder" || return 1
+    if [ -L "$folder/$name" ] || [ ! -f "$folder/$name" ] || ! cmp -s "$target" "$folder/$name"; then
+        rm -f "$folder/$name"
+        ln "$target" "$folder/$name" 2>/dev/null || cp --reflink=auto "$target" "$folder/$name" || return 1
+    fi
+
+    {
+        printf '{\n'
+        printf '  "file": "%s",\n' "$(json_escape "$name")"
+        printf '  "title": "%s",\n' "$(json_escape "$name")"
+        printf '  "type": "%s"\n' "$type"
+        printf '}\n'
+    } >"$folder/project.json"
+
+    printf '%s' "$folder"
+}
+
+case "$action" in
+    stop)
+        write_background_file
+        stop_engine
+        ;;
+    thumbnail)
+        thumbnail "$screen"
+        ;;
+    start)
+        target=${3:-}
+        scaling=${4:-default}
+        mute=${5:-false}
+        fps=${6:-0}
+        assets=${7:-}
+        volume=${8:-100}
+        fade=${9:-true}
+        loop=${10:-false}
+
+        folder=$(project_folder "$target") || {
+            echo "not a wallpaper project, image or video: $target" >&2
+            exit 1
+        }
+
+        if [ "$mute" = true ]; then
+            level=0
+        else
+            level=$((volume * 128 / 100))
+        fi
+
+        control_file="$state_dir/$key.control"
+
+        set -- --screen-root "$screen" --scaling "$scaling" --control-file "$control_file"
+        [ "$fps" -gt 0 ] 2>/dev/null && set -- "$@" --fps "$fps"
+        if [ "$fade" = true ]; then
+            set -- "$@" --audio-fade
+        else
+            set -- "$@" --no-audio-fade
+        fi
+        [ "$loop" = true ] && set -- "$@" --loop-crossfade
+        write_background_file && set -- "$@" --background-file "$state_dir/$key.background"
+
+        [ -z "$assets" ] && assets=$(find_assets)
+        [ -n "$assets" ] && set -- "$@" --assets-dir "$assets"
+        set -- "$@" --bg "$folder"
+
+        if pid=$(running_pid) && [ "$(cat "$cmd_file" 2>/dev/null)" = "$*" ]; then
+            printf 'volume=%s\n' "$level" >"$control_file"
+            kill -USR1 "$pid" 2>/dev/null
+            exit 0
+        fi
+
+        stop_engine
+
+        printf '%s' "$*" >"$cmd_file"
+        setsid "$engine" "$@" --volume "$level" >"$state_dir/$key.log" 2>&1 </dev/null &
+        echo $! >"$pid_file"
+        ;;
+    *)
+        echo "unknown action: $action" >&2
+        exit 2
+        ;;
+esac

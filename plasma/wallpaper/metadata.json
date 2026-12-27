@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/Wallpaper",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "linux-wallpaperengine-kde"
+            }
+        ],
+        "Description": "Images, videos and Wallpaper Engine wallpapers rendered by linux-wallpaperengine",
+        "EnabledByDefault": true,
+        "Icon": "linux-wallpaperengine",
+        "Id": "org.linuxwallpaperengine.kde",
+        "License": "GPL-3.0-only",
+        "Name": "Wallpaper Engine",
+        "Website": "https://github.com/WallpaperEngineLover/linux-wallpaperengine-kde"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

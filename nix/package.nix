@@ -9,6 +9,9 @@
   wayland-scanner,
   binutils,
   glm,
+  glslang,
+  spirv-cross,
+  argparse,
   glfw,
   glew,
   freeglut,
@@ -29,24 +32,25 @@
   libxkbcommon,
   xorg,
   gmp,
-  nodejs-slim_24,
-  nss,
-  nspr,
-  cups,
-  at-spi2-atk,
-  at-spi2-core,
-  atk,
+  dpkg,
+  openssl,
+  libuv,
+  zstd,
+  brotli,
+  c-ares,
+  nghttp2,
+  sqlite,
+  icu,
+  llhttp,
+  hdrhistogram_c,
   libdrm,
   mesa,
   libgbm,
   systemdLibs,
   alsa-lib,
-  pango,
-  cairo,
   glib,
   expat,
   libva,
-  vulkan-loader,
   pipewire,
   qt6,
   src,
@@ -56,52 +60,77 @@
 }:
 
 let
-  # V8 comes from Node.js's shared library like on the distributions (Arch's AUR libnode is the same build).
-  # nixpkgs only has a static libv8, whose local-exec TLS can't go into our shared library
-  libnode = nodejs-slim_24.overrideAttrs (old: {
+  debianSnapshot = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main";
+  fetchDeb =
+    { name, path, sha256 }:
+    fetchurl {
+      name = "${name}.deb";
+      url = "${debianSnapshot}/${path}";
+      inherit sha256;
+    };
+  libnodeDebs = map fetchDeb [
+    {
+      name = "libnode137";
+      path = "n/nodejs/libnode137_24.24.0+dfsg+~cs24.19.4-2_amd64.deb";
+      sha256 = "6d6fecd002855ca3d49c99367a8454314fcc37041b64e6091890baa60abdad3a";
+    }
+    {
+      name = "libnode-dev";
+      path = "n/nodejs/libnode-dev_24.24.0+dfsg+~cs24.19.4-2_amd64.deb";
+      sha256 = "90ccbfc0cc91b8753519c8ed872df74699c8dbdad8e8e30551385b5baf8ad0d4";
+    }
+    {
+      name = "libada-url0-4";
+      path = "a/ada-url/libada-url0-4_4.1.1+~0.8.0-2+b1_amd64.deb";
+      sha256 = "0ddf3a40d99c9d46847610b3cfe0fe7269b0da0585348359f9feefd186ff724c";
+    }
+    {
+      name = "libsimdjson36";
+      path = "s/simdjson/libsimdjson36_5.1.1-3_amd64.deb";
+      sha256 = "961f278fd5906d5d1292e5246900b3afff5bda4269fc77b0283576c098ca3f34";
+    }
+    {
+      name = "libsimdutf39";
+      path = "s/simdutf/libsimdutf39_9.5.0-2_amd64.deb";
+      sha256 = "2ca61cc373ed7433b8e81415bad928712d5c923a6f0bfe9321b11dfe8e449a44";
+    }
+  ];
+  libnode = stdenv.mkDerivation {
     pname = "libnode";
-    configureFlags = (old.configureFlags or [ ]) ++ [ "--shared" ];
-    doCheck = false;
-    doInstallCheck = false;
-  });
+    version = "24.24.0";
 
-  # the web helper links nothing but libcef.so, and ld finds the libraries libcef.so needs only through -rpath-link
-  cefLibraries = lib.makeLibraryPath (
-    [
-      glib
-      nss
-      nspr
-      dbus
-      atk
-      at-spi2-atk
-      at-spi2-core
-      cups
-      libgbm
-      expat
-      libxkbcommon
-      pango
-      cairo
-      alsa-lib
-      systemdLibs
-    ]
-    ++ (with xorg; [
-      libX11
-      libXcomposite
-      libXdamage
-      libXext
-      libXfixes
-      libXrandr
-      libxcb
-    ])
-  );
+    dontUnpack = true;
+    nativeBuildInputs = [
+      dpkg
+      autoPatchelfHook
+    ];
+    buildInputs = [
+      stdenv.cc.cc.lib
+      openssl
+      libuv
+      zlib
+      zstd
+      brotli
+      c-ares
+      nghttp2
+      sqlite
+      icu
+      llhttp
+      hdrhistogram_c
+    ];
 
-  # the version CMakeLists.txt pins, CMake's DownloadCEF finds the archive already in its folder
-  cefVersion = "156.0.14+g4fa4ab5+chromium-156.0.8078.48";
-  cefArchive = "cef_binary_${cefVersion}_linux64_minimal.tar.bz2";
-  cef = fetchurl {
-    url = "https://cef-builds.spotifycdn.com/${lib.replaceStrings [ "+" ] [ "%2B" ] cefArchive}";
-    hash = "sha256-QZGskgqRoFLroEr7btgw1HrtRqPiRsQ0ovBiwjWI3Io=";
+    installPhase = ''
+      runHook preInstall
+      for deb in ${lib.concatStringsSep " " libnodeDebs}; do
+        dpkg-deb -x $deb .
+      done
+      mkdir -p $out/include
+      cp -r usr/include/node $out/include/node
+      cp -r usr/lib/x86_64-linux-gnu $out/lib
+      runHook postInstall
+    '';
   };
+
 in
 stdenv.mkDerivation {
   pname = "linux-wallpaperengine-kde";
@@ -119,6 +148,9 @@ stdenv.mkDerivation {
 
   buildInputs = [
     glm
+    glslang
+    spirv-cross
+    argparse
     glfw
     glew
     freeglut
@@ -138,19 +170,11 @@ stdenv.mkDerivation {
     libxkbcommon
     gmp
     libnode
-    nss
-    nspr
-    cups
-    at-spi2-atk
-    at-spi2-core
-    atk
     libdrm
     mesa
     libgbm
     systemdLibs
     alsa-lib
-    pango
-    cairo
     glib
     expat
   ]
@@ -173,10 +197,8 @@ stdenv.mkDerivation {
     qt6.qtwayland
   ];
 
-  # loaded at runtime with dlopen (GL dispatch, Vulkan for CEF, VA-API, the audio backends SDL picks)
   runtimeDependencies = map lib.getLib [
     libglvnd
-    vulkan-loader
     libva
     libpulseaudio
     pipewire
@@ -188,33 +210,37 @@ stdenv.mkDerivation {
   cmakeFlags = [
     (lib.cmakeBool "DISABLE_KDE_FEATURES" disableKdeFeatures)
     (lib.cmakeBool "LWE_DISABLE_EDITOR" (!withEditor))
+    (lib.cmakeBool "LWE_DISABLE_WEB" true)
     (lib.cmakeFeature "CMAKE_BUILD_TYPE" "Release")
     (lib.cmakeFeature "V8_INCLUDE_DIR" "${libnode}/include/node")
-    # relative, package_release.sh installs into a prefix of its own
     (lib.cmakeFeature "CMAKE_INSTALL_LIBDIR" "lib")
-    (lib.cmakeFeature "CMAKE_EXE_LINKER_FLAGS" "-Wl,-rpath-link,${cefLibraries}")
+    (lib.cmakeFeature "CMAKE_EXE_LINKER_FLAGS" "-fuse-ld=gold")
+    (lib.cmakeFeature "CMAKE_SHARED_LINKER_FLAGS" "-fuse-ld=gold")
+    (lib.cmakeFeature "CMAKE_MODULE_LINKER_FLAGS" "-fuse-ld=gold")
   ];
-
-  # the CEF wrapper library builds with -Werror and defines its own _FORTIFY_SOURCE
-  hardeningDisable = [ "fortify" "fortify3" ];
 
   preConfigure = ''
     # node installs only the versioned libnode.so.<abi>
     cmakeFlagsArray+=("-DV8_LIBRARY=$(echo ${libnode}/lib/libnode.so.*)")
-    mkdir -p build/cef
-    ln -s ${cef} build/cef/${cefArchive}
   '';
 
-  # the same file set as the release tarballs, the install tree also carries the vendored libraries' tools
   installPhase = ''
     runHook preInstall
-    bash ../tools/package_release.sh . linux-wallpaperengine-kde "$TMPDIR/dist"
-    mkdir -p $out/opt $out/bin
-    tar -xzf "$TMPDIR/dist/linux-wallpaperengine-kde.tar.gz" -C $out/opt
+    mkdir -p $out/opt/linux-wallpaperengine-kde $out/bin
+    cmake --install . --prefix $out/opt/linux-wallpaperengine-kde
     ln -s $out/opt/linux-wallpaperengine-kde/linux-wallpaperengine $out/bin/linux-wallpaperengine
     cp -r $out/opt/linux-wallpaperengine-kde/share $out/share
     ${lib.optionalString withEditor ''
       ln -s $out/opt/linux-wallpaperengine-kde/lwe-editor $out/bin/lwe-editor
+    ''}
+    ${lib.optionalString (!disableKdeFeatures) ''
+      ln -s $out/opt/linux-wallpaperengine-kde/linux-wallpaperengine-plasma $out/bin/linux-wallpaperengine-plasma
+      for qml in main config; do
+        substituteInPlace $out/share/plasma/wallpapers/org.linuxwallpaperengine.kde/contents/ui/$qml.qml \
+          --replace-fail '"linux-wallpaperengine-plasma"' '"'$out'/bin/linux-wallpaperengine-plasma"'
+      done
+      substituteInPlace $out/opt/linux-wallpaperengine-kde/linux-wallpaperengine-plasma \
+        --replace-fail 'ffmpeg_bin=ffmpeg' 'ffmpeg_bin=${lib.getBin ffmpeg}/bin/ffmpeg'
     ''}
     runHook postInstall
   '';

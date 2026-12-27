@@ -64,8 +64,20 @@ void ApplicationContext::loadSettingsFromArgv () {
     this->addDebuggingArguments (program);
     addUsageExamples (program);
 
+    std::vector<std::string> arguments;
+
+    for (int index = 0; index < this->m_argc; index++) {
+	const std::string argument = this->m_argv[index];
+
+	if (argument == "--offset" && index + 1 < this->m_argc && this->m_argv[index + 1][0] == '-') {
+	    arguments.push_back (argument + "=" + this->m_argv[++index]);
+	} else {
+	    arguments.push_back (argument);
+	}
+    }
+
     try {
-	program.parse_known_args (this->m_argc, this->m_argv);
+	program.parse_known_args (arguments);
 
 	this->applyParsedSettings ();
     } catch (const std::runtime_error& e) {
@@ -509,8 +521,6 @@ void ApplicationContext::addPlacementArguments (argparse::ArgumentParser& backgr
 	    "effect where nothing is being cropped. This applies to the previous --window, --screen-root, or "
 	    "--screen-span output, or the default background if no other background is specified"
 	)
-	// "-1,0" would otherwise look like another option to argparse
-	.allow_optional_like_value ()
 	.action ([this, &lastScreen] (const std::string& value) -> void {
 	    placeValue (
 		this->settings, lastScreen, this->settings.general.screenOffsets, &SpanGroup::offset,
@@ -1006,6 +1016,39 @@ void ApplicationContext::addAudioArguments (argparse::ArgumentParser& program) {
 	.flag ()
 	.action ([this] (const std::string& value) -> void { this->settings.audio.automute = false; });
 
+    audioGroup.add_argument ("--audio-fade")
+	.help ("Fades a video wallpaper's audio out when the wallpaper pauses and back in when it resumes (default)")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.audio.fade.enabled = true; });
+
+    audioGroup.add_argument ("--no-audio-fade")
+	.help ("Cuts the audio at once when the wallpaper pauses or resumes")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.audio.fade.enabled = false; });
+
+    audioGroup.add_argument ("--audio-fade-duration")
+	.help ("Length of the audio fade in milliseconds (default 300)")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.audio.fade.durationMs = std::max (parseIntValue ("--audio-fade-duration", value), 0);
+	});
+
+    audioGroup.add_argument ("--loop-crossfade")
+	.help ("Crossfades a video wallpaper's audio and picture where it loops, from its end into its start")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.audio.loopCrossfade.enabled = true; });
+
+    audioGroup.add_argument ("--no-loop-crossfade")
+	.help ("Loops a video wallpaper with a hard cut (default)")
+	.flag ()
+	.action ([this] (const std::string& value) -> void { this->settings.audio.loopCrossfade.enabled = false; });
+
+    audioGroup.add_argument ("--loop-crossfade-duration")
+	.help ("Length of the loop crossfade in milliseconds (default 1000)")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.audio.loopCrossfade.durationMs
+		= std::max (parseIntValue ("--loop-crossfade-duration", value), 0);
+	});
+
     audioGroup.add_argument ("--no-audio-processing")
 	.help ("Disables audio processing for backgrounds")
 	.flag ()
@@ -1328,6 +1371,25 @@ void ApplicationContext::addSceneArguments (argparse::ArgumentParser& configurat
 	    if (!value.empty ()) {
 		this->settings.general.controlFile = value;
 	    }
+	});
+
+    configurationGroup.add_argument ("--background-file")
+	.help (
+	    "File holding the folder of a picture project, the user's background below this wallpaper. The wallpaper "
+	    "fades in from it when it starts, and on SIGTERM the engine reads the file again, fades out to that "
+	    "background and then exits. A second signal exits at once"
+	)
+	.action ([this] (const std::string& value) -> void {
+	    if (!value.empty ()) {
+		this->settings.general.backgroundFile = value;
+	    }
+	});
+
+    configurationGroup.add_argument ("--background-fade-duration")
+	.help ("Length of the fade from and to the background in milliseconds (default 800)")
+	.action ([this] (const std::string& value) -> void {
+	    this->settings.general.backgroundFadeMs
+		= std::clamp (parseIntValue ("--background-fade-duration", value), 100, 5000);
 	});
 
     configurationGroup.add_argument ("--pause-file")

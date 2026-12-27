@@ -33,8 +33,11 @@
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 #include "WallpaperEngine/Render/Wallpapers/CSplat.h"
 #include "WallpaperEngine/Render/Wallpapers/CVideo.h"
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
+#endif
 #include "WallpaperEngine/Scripting/LocalStorage.h"
+#include "WallpaperEngine/VideoPlayback/MPV/GLPlayer.h"
 
 #include "WallpaperEngine/Data/Dumpers/StringPrinter.h"
 #include "WallpaperEngine/Data/Parsers/ProjectParser.h"
@@ -46,11 +49,13 @@
 #include "WallpaperEngine/FileSystem/Adapters/MediaCover.h"
 #include "WallpaperEngine/Media/DBusMediaSource.h"
 
+#ifndef LWE_DISABLE_WEB
 #include "WallpaperEngine/WebBrowser/CEF/BrowserClient.h"
 #include "WallpaperEngine/WebBrowser/CEF/PageBridge.h"
 #include "WallpaperEngine/WebBrowser/CEF/SharedMemoryRenderHandler.h"
 #include "WallpaperEngine/WebBrowser/IPC/WebHostSharedMemory.h"
 #include "include/cef_browser.h"
+#endif
 
 #if DEMOMODE
 #include "recording.h"
@@ -1427,12 +1432,14 @@ void WallpaperApplication::setupSoundVolume () {
 }
 
 void WallpaperApplication::setupBrowser () {
+#ifndef LWE_DISABLE_WEB
     // CEF allows one CefInitialize/CefShutdown per process, so only the --web-host process hosts it
     if (!this->m_context.settings.general.webHost || this->m_browserContext) {
 	return;
     }
 
     this->m_browserContext = std::make_unique<WebBrowser::WebBrowserContext> (*this);
+#endif
 }
 
 void WallpaperApplication::setupOutput () {
@@ -1708,8 +1715,24 @@ void WallpaperApplication::prepareOutputs () {
     m_renderContext
 	= std::make_unique<WallpaperEngine::Render::RenderContext> (*m_videoDriver, *this, *this->m_mediaSource);
 
+    this->m_handoff = BackgroundHandoff (this->m_context.settings.general.backgroundFile.has_value ());
+    const auto backgroundPath = this->backgroundProjectPath ();
+
     for (const auto& [background, info] : this->m_backgrounds) {
 	if (this->findSpanGroup (background) == nullptr) {
+	    if (backgroundPath.has_value ()) {
+		try {
+		    auto project = this->loadBackground (*backgroundPath);
+
+		    this->installWallpaper (background, *project, *backgroundPath, false);
+		    this->m_backgroundProjects[background] = std::move (project);
+		    this->m_handoffScreens.push_back (background);
+		    continue;
+		} catch (const std::exception& e) {
+		    sLog.error ("Cannot show the background picture on ", background, ": ", e.what ());
+		}
+	    }
+
 	    this->installWallpaper (background, *info, this->resolveScreenBackgroundPath (background), false);
 	    continue;
 	}
@@ -1722,6 +1745,101 @@ void WallpaperApplication::prepareOutputs () {
     }
 
     this->applyAudioPolicy ();
+}
+
+std::optional<std::string> WallpaperApplication::backgroundProjectPath () const {
+    const auto& file = this->m_context.settings.general.backgroundFile;
+
+    if (!file.has_value ()) {
+	return std::nullopt;
+    }
+
+    std::ifstream in (*file);
+    std::string line;
+
+    if (!std::getline (in, line)) {
+	return std::nullopt;
+    }
+
+    while (!line.empty () && std::isspace (static_cast<unsigned char> (line.back ()))) {
+	line.pop_back ();
+    }
+
+    if (line.empty () || !std::filesystem::exists (std::filesystem::path (line) / "project.json")) {
+	return std::nullopt;
+    }
+
+    return line;
+}
+
+void WallpaperApplication::showWallpaperOverBackground () {
+    if (!this->m_renderContext || !this->makeAnyViewportCurrent ()) {
+	return;
+    }
+
+    for (const auto& screen : this->m_handoffScreens) {
+	const auto background = this->m_backgrounds.find (screen);
+
+	if (background == this->m_backgrounds.end ()) {
+	    continue;
+	}
+
+	try {
+	    this->installWallpaper (
+		screen, *background->second, this->resolveScreenBackgroundPath (screen), true, true
+	    );
+	    this->m_renderContext->overrideTransition (screen, "fade", this->m_context.settings.general.backgroundFadeMs);
+	    this->m_backgroundProjects.erase (screen);
+	} catch (const std::exception& e) {
+	    sLog.error ("Cannot fade in the wallpaper on ", screen, ": ", e.what ());
+	}
+    }
+
+    this->m_handoffScreens.clear ();
+}
+
+void WallpaperApplication::showBackgroundOverWallpaper () {
+    const auto path = this->backgroundProjectPath ();
+
+    if (!path.has_value () || !this->m_renderContext || !this->makeAnyViewportCurrent ()) {
+	return;
+    }
+
+    for (const auto& screen : this->m_backgrounds | std::views::keys) {
+	if (this->findSpanGroup (screen) != nullptr) {
+	    continue;
+	}
+
+	try {
+	    auto project = this->loadBackground (*path);
+
+	    this->installWallpaper (screen, *project, *path, true, true);
+	    this->m_renderContext->overrideTransition (screen, "fade", this->m_context.settings.general.backgroundFadeMs);
+	    this->m_backgroundProjects[screen] = std::move (project);
+	} catch (const std::exception& e) {
+	    sLog.error ("Cannot fade out to the background on ", screen, ": ", e.what ());
+	}
+    }
+}
+
+void WallpaperApplication::serviceHandoff () {
+    if (!this->m_context.settings.general.backgroundFile.has_value () || !this->m_renderContext) {
+	return;
+    }
+
+    switch (this->m_handoff.next (this->m_stopSignalled, this->m_renderContext->settled (), this->m_isPaused)) {
+	case BackgroundHandoff::Action::Wait:
+	    return;
+	case BackgroundHandoff::Action::ShowWallpaper:
+	    this->showWallpaperOverBackground ();
+	    return;
+	case BackgroundHandoff::Action::ShowBackground:
+	    this->showBackgroundOverWallpaper ();
+	    return;
+	case BackgroundHandoff::Action::Quit:
+	    this->m_context.state.general.keepRunning = false;
+	    return;
+    }
 }
 
 void WallpaperApplication::setupOpenGLDebugging () {
@@ -1767,6 +1885,8 @@ void WallpaperApplication::setup () {
 
 void WallpaperApplication::render () {
     LWE_ZONE ("main loop");
+
+    this->serviceHandoff ();
 
     if (this->m_isPaused ? !this->updatePausedFrame () : !this->advanceFrame ()) {
 	return;
@@ -2004,6 +2124,11 @@ bool WallpaperApplication::enterPauseIfNeeded () {
 
     if (reasons != 0 && !this->m_showFrameWhilePaused && this->m_context.state.general.keepRunning) {
 	this->logPauseReasons (reasons);
+
+	if (VideoPlayback::MPV::GLPlayer::beginFadeOut ()) {
+	    return false;
+	}
+
 	this->m_isPaused = true;
 	this->m_pauseStart = std::chrono::steady_clock::now ();
 
@@ -2012,6 +2137,7 @@ bool WallpaperApplication::enterPauseIfNeeded () {
     }
 
     if (reasons == 0) {
+	VideoPlayback::MPV::GLPlayer::cancelFadeOut ();
 	this->logPauseReasons (0);
     }
 
@@ -2132,6 +2258,11 @@ void WallpaperApplication::signal (int signal) {
     // no logger here, it allocates and a signal mid-malloc would deadlock
     static constexpr char message[] = "Stop requested by signal\n";
     std::ignore = write (STDOUT_FILENO, message, sizeof (message) - 1);
+
+    if (this->m_context.settings.general.backgroundFile.has_value () && !this->m_stopSignalled.exchange (true)) {
+	return;
+    }
+
     this->m_context.state.general.keepRunning = false;
 }
 
