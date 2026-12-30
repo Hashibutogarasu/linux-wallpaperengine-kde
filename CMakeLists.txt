@@ -536,6 +536,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.cpp
     src/WallpaperEngine/Audio/Drivers/PulseProcessVolume.h
     src/WallpaperEngine/Audio/Drivers/PulseProcessVolume.cpp
+    src/WallpaperEngine/Audio/Drivers/OutputSwitchMonitor.h
+    src/WallpaperEngine/Audio/Drivers/OutputSwitchMonitor.cpp
     src/WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.h
     src/WallpaperEngine/Audio/Drivers/Detectors/AudioPlayingDetector.cpp
     src/WallpaperEngine/Audio/Drivers/Detectors/AudioPlayingDetector.h
