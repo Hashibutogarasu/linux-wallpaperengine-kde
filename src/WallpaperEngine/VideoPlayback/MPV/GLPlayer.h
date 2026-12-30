@@ -18,6 +18,10 @@
 #include <unordered_set>
 #include <vector>
 
+namespace WallpaperEngine::Audio::Drivers {
+class OutputSwitchMonitor;
+}
+
 namespace WallpaperEngine::VideoPlayback::MPV {
 class GLPlayer : public Helpers::ContextAware {
     friend struct MemoryStreamProtocol;
@@ -109,6 +113,9 @@ private:
     void sendVolume () const;
     void tickFade () const;
     double loopGain () const;
+    void sendMute () const;
+    void applyOutputHold () const;
+    static void watchOutputSwitch ();
     void updateLoopCrossfade () const;
     bool ensureBlendResources () const;
     void captureHeldFrame () const;
@@ -147,6 +154,7 @@ protected:
     mutable std::chrono::steady_clock::time_point m_fadeTick {};
     double m_speed = 1.0;
     bool m_muted = false;
+    mutable bool m_outputMuted = false;
     bool m_paused = false;
     mutable bool m_enginePaused = false;
     mutable uint64_t m_lastUsedFrame = 0;
@@ -155,6 +163,7 @@ protected:
     mutable int64_t m_displayHeight = 0;
     bool m_loop = true;
     bool m_audio = true;
+    mutable bool m_audioDeviceMissing = false;
     bool m_linearOutput = false;
     bool m_renderOnlyNew = false;
     mutable bool m_needsRedraw = true;
@@ -184,6 +193,8 @@ protected:
     static int s_fadeDurationMs;
     static bool s_loopCrossfadeEnabled;
     static int s_loopCrossfadeMs;
+    static std::unique_ptr<Audio::Drivers::OutputSwitchMonitor> s_outputMonitor;
+    static bool s_outputHeld;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

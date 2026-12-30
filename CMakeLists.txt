@@ -536,6 +536,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.cpp
     src/WallpaperEngine/Audio/Drivers/PulseProcessVolume.h
     src/WallpaperEngine/Audio/Drivers/PulseProcessVolume.cpp
+    src/WallpaperEngine/Audio/Drivers/OutputSwitchMonitor.h
+    src/WallpaperEngine/Audio/Drivers/OutputSwitchMonitor.cpp
     src/WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.h
     src/WallpaperEngine/Audio/Drivers/Detectors/AudioPlayingDetector.cpp
     src/WallpaperEngine/Audio/Drivers/Detectors/AudioPlayingDetector.h
@@ -1039,6 +1041,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ModuleNamespaceTiming.cpp
         src/WallpaperEngine/Testing/Cases/AudioSensitivity.cpp
         src/WallpaperEngine/Testing/Cases/AudioFade.cpp
+        src/WallpaperEngine/Testing/Cases/AudioOutputSwitch.cpp
         src/WallpaperEngine/Testing/Cases/ThumbnailPalette.cpp
         src/WallpaperEngine/Testing/Cases/WebCompat.cpp
         src/WallpaperEngine/Testing/Cases/TexturePatches.cpp

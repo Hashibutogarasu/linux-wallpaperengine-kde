@@ -1,5 +1,6 @@
 #include "GLPlayer.h"
 
+#include "WallpaperEngine/Audio/Drivers/OutputSwitchMonitor.h"
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <algorithm>
@@ -28,6 +29,8 @@ bool GLPlayer::s_fadeEnabled = false;
 int GLPlayer::s_fadeDurationMs = 300;
 bool GLPlayer::s_loopCrossfadeEnabled = false;
 int GLPlayer::s_loopCrossfadeMs = 1000;
+std::unique_ptr<WallpaperEngine::Audio::Drivers::OutputSwitchMonitor> GLPlayer::s_outputMonitor;
+bool GLPlayer::s_outputHeld = false;
 
 // the media engine plays while (+96 + 30) >= frame counter, +96 being the
 // counter at the last transfer
@@ -170,17 +173,17 @@ void GLPlayer::setLinearOutput () { this->m_linearOutput = true; }
 
 void GLPlayer::setMuted () {
     this->m_muted = true;
-
-    if (this->m_handle) {
-	setPropertyAsync (this->m_handle, "mute", "yes");
-    }
+    this->sendMute ();
 }
 
 void GLPlayer::clearMuted () {
     this->m_muted = false;
+    this->sendMute ();
+}
 
+void GLPlayer::sendMute () const {
     if (this->m_handle) {
-	setPropertyAsync (this->m_handle, "mute", "no");
+	setPropertyAsync (this->m_handle, "mute", this->m_muted || this->m_outputMuted ? "yes" : "no");
     }
 }
 
@@ -198,6 +201,60 @@ void GLPlayer::setVolume (double volume) {
 }
 
 double GLPlayer::loopGain () const { return this->m_loopFade.enabled () ? this->m_loopFade.audioGain () : 1.0; }
+
+void GLPlayer::applyOutputHold () const {
+    if (this->m_handle == nullptr) {
+	return;
+    }
+
+    const bool fade = s_fadeEnabled && !this->m_enginePaused && !this->m_muted;
+
+    if (fade) {
+	this->m_fadeTick = std::chrono::steady_clock::now ();
+    }
+
+    if (s_outputHeld) {
+	if (fade) {
+	    this->m_fade.fadeOut ();
+	} else {
+	    this->m_outputMuted = true;
+	    this->sendMute ();
+	}
+
+	return;
+    }
+
+    if (fade) {
+	if (this->m_outputMuted) {
+	    this->m_fade.fadeOut ();
+	    this->m_fade.reset ();
+	    this->sendVolume ();
+	}
+
+	this->m_fade.fadeIn ();
+    }
+
+    this->m_outputMuted = false;
+    this->sendMute ();
+}
+
+void GLPlayer::watchOutputSwitch () {
+    if (s_outputMonitor == nullptr) {
+	return;
+    }
+
+    s_outputMonitor->update ();
+
+    if (s_outputMonitor->held () == s_outputHeld) {
+	return;
+    }
+
+    s_outputHeld = s_outputMonitor->held ();
+
+    for (const GLPlayer* player : s_players) {
+	player->applyOutputHold ();
+    }
+}
 
 void GLPlayer::sendVolume () const {
     this->m_sentLoopGain = this->loopGain ();
@@ -230,7 +287,7 @@ void GLPlayer::configureLoopCrossfade (const bool enabled, const int durationMs)
 }
 
 bool GLPlayer::needsFadeOut () const {
-    return s_fadeEnabled && this->m_handle != nullptr && this->m_audio && !this->m_muted
+    return s_fadeEnabled && this->m_handle != nullptr && this->m_audio && !this->m_muted && !this->m_outputMuted
 	&& this->m_volumeRamp.value () > 0.0
 	&& !this->m_enginePaused && !this->m_fade.silent ();
 }
@@ -291,6 +348,11 @@ void GLPlayer::cancelFadeOut () {
 }
 
 void GLPlayer::tickFade () const {
+    if (s_outputHeld && !this->m_outputMuted && !this->m_fade.fadingOut ()) {
+	this->m_outputMuted = true;
+	this->sendMute ();
+    }
+
     if (this->m_fade.settled () && this->m_volumeRamp.settled () && this->loopGain () == this->m_sentLoopGain) {
 	return;
     }
@@ -393,6 +455,7 @@ void GLPlayer::applyPause () const {
     if (paused && userPause) {
 	fadeOut ({ this });
     } else if (!paused) {
+	watchOutputSwitch ();
 	this->m_fade.fadeIn ();
 	this->m_fadeTick = std::chrono::steady_clock::now ();
 
@@ -427,6 +490,14 @@ static constexpr uint64_t FPS_OBSERVER = 2;
 static constexpr uint64_t POSITION_OBSERVER = 3;
 static constexpr uint64_t WIDTH_OBSERVER = 4;
 static constexpr uint64_t HEIGHT_OBSERVER = 5;
+static constexpr uint64_t CURRENT_AO_OBSERVER = 6;
+static constexpr uint64_t AUDIO_DEVICES_OBSERVER = 7;
+
+static bool desktopIsKde () {
+    const char* desktop = std::getenv ("XDG_CURRENT_DESKTOP");
+
+    return desktop != nullptr && std::string_view (desktop).find ("KDE") != std::string_view::npos;
+}
 
 // with ab-loop-b unset mpv's own loop restarts the file from 0 instead of going back to A, so an open end is a B
 // past the end of any video
@@ -592,6 +663,15 @@ void GLPlayer::onPropertyChange (const mpv_event& event) const {
 	this->m_frameDuration = fps > 0.0 ? 1.0 / fps : 0.0;
     } else if (event.reply_userdata == TIME_POS_OBSERVER) {
 	this->onTimePosition (*property);
+    } else if (event.reply_userdata == CURRENT_AO_OBSERVER) {
+	this->m_audioDeviceMissing = property->format == MPV_FORMAT_STRING
+	    && std::string_view (*static_cast<char* const*> (property->data)) == "null";
+    } else if (event.reply_userdata == AUDIO_DEVICES_OBSERVER) {
+	if (this->m_audioDeviceMissing) {
+	    const char* command[] = { "ao-reload", nullptr };
+
+	    mpv_command_async (this->m_handle, 0, command);
+	}
     } else if (
 	property->format == MPV_FORMAT_FLAG && std::string_view (property->name) == "eof-reached"
 	&& *static_cast<const int*> (property->data) && !this->m_loop
@@ -962,6 +1042,7 @@ void GLPlayer::render () const {
     }
 
     this->pumpEvents (0.0);
+    watchOutputSwitch ();
     this->updateLoopCrossfade ();
     this->tickFade ();
 
@@ -1152,6 +1233,7 @@ void GLPlayer::clearTexture () const {
 
 void GLPlayer::init () {
     this->m_fileLoaded = false;
+    this->m_audioDeviceMissing = false;
     this->m_hasFrame = false;
     this->m_firstFrame.reset ();
     this->m_ended = false;
@@ -1191,8 +1273,17 @@ void GLPlayer::init () {
     }
     mpv_set_option_string (this->m_handle, "vo", "libmpv");
     mpv_set_option_string (this->m_handle, "profile", "fast");
+    const bool useDesktopVolume = this->m_audio && desktopIsKde ();
+
     if (!this->m_audio) {
 	mpv_set_option_string (this->m_handle, "aid", "no");
+    } else if (useDesktopVolume) {
+	mpv_set_option_string (this->m_handle, "ao", "pipewire,pulse");
+	mpv_set_option_string (this->m_handle, "audio-fallback-to-null", "yes");
+
+	if (s_outputMonitor == nullptr) {
+	    s_outputMonitor = std::make_unique<Audio::Drivers::OutputSwitchMonitor> ();
+	}
     }
     if (this->m_doWeOwnFramebuffer) {
 	// without the blocking wait in render() a frame would otherwise show up to 50ms early
@@ -1219,6 +1310,11 @@ void GLPlayer::init () {
     // a synchronous get of these blocked the render thread ~200ms while mpv's core thread set up the decoder
     mpv_observe_property (this->m_handle, WIDTH_OBSERVER, "dwidth", MPV_FORMAT_INT64);
     mpv_observe_property (this->m_handle, HEIGHT_OBSERVER, "dheight", MPV_FORMAT_INT64);
+
+    if (useDesktopVolume) {
+	mpv_observe_property (this->m_handle, CURRENT_AO_OBSERVER, "current-ao", MPV_FORMAT_STRING);
+	mpv_observe_property (this->m_handle, AUDIO_DEVICES_OBSERVER, "audio-device-list", MPV_FORMAT_NODE);
+    }
 
     const auto& hwdec = this->getContext ().getApp ().getContext ().settings.render.hwdec;
 
@@ -1258,7 +1354,8 @@ void GLPlayer::init () {
 	sLog.exception ("Failed to initialize MPV's GL context");
     }
 
-    mpv_set_property_string (this->m_handle, "mute", this->m_muted ? "yes" : "no");
+    this->m_outputMuted = s_outputHeld;
+    mpv_set_property_string (this->m_handle, "mute", this->m_muted || this->m_outputMuted ? "yes" : "no");
     this->m_enginePaused = this->m_paused || fixedStep () > 0.0;
     mpv_set_property_string (this->m_handle, "pause", this->m_enginePaused ? "yes" : "no");
 }
