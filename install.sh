@@ -7,7 +7,7 @@ export here
 
 nix develop "$here" --command bash -euc '
     eval "$preConfigure"
-    cmake -S "$here" -B "$here/build" $cmakeFlags "${cmakeFlagsArray[@]}" -DBUILD_TESTING=OFF
+    cmake -S "$here" -B "$here/build" $cmakeFlags "${cmakeFlagsArray[@]}" -DBUILD_TESTING=OFF -DLWE_DISABLE_EDITOR=ON
     cmake --build "$here/build" --parallel "$(nproc)"
     rm -rf "$here/build/stage"
     cmake --install "$here/build" --prefix "$here/build/stage"
@@ -16,7 +16,9 @@ nix develop "$here" --command bash -euc '
 out=$(nix build --impure --no-link --print-out-paths --print-build-logs --expr '
     let
       here = builtins.getEnv "here";
-      package = (builtins.getFlake here).packages.${builtins.currentSystem}.default;
+      package = (builtins.getFlake here).packages.${builtins.currentSystem}.default.override {
+        withEditor = false;
+      };
     in
     package.overrideAttrs (old: {
       src = builtins.path {
