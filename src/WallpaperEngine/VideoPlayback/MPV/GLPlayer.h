@@ -155,6 +155,7 @@ protected:
     mutable int64_t m_displayHeight = 0;
     bool m_loop = true;
     bool m_audio = true;
+    mutable bool m_audioDeviceMissing = false;
     bool m_linearOutput = false;
     bool m_renderOnlyNew = false;
     mutable bool m_needsRedraw = true;

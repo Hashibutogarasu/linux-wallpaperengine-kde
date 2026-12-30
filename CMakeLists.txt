@@ -1039,6 +1039,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ModuleNamespaceTiming.cpp
         src/WallpaperEngine/Testing/Cases/AudioSensitivity.cpp
         src/WallpaperEngine/Testing/Cases/AudioFade.cpp
+        src/WallpaperEngine/Testing/Cases/AudioOutputSwitch.cpp
         src/WallpaperEngine/Testing/Cases/ThumbnailPalette.cpp
         src/WallpaperEngine/Testing/Cases/WebCompat.cpp
         src/WallpaperEngine/Testing/Cases/TexturePatches.cpp

@@ -427,6 +427,14 @@ static constexpr uint64_t FPS_OBSERVER = 2;
 static constexpr uint64_t POSITION_OBSERVER = 3;
 static constexpr uint64_t WIDTH_OBSERVER = 4;
 static constexpr uint64_t HEIGHT_OBSERVER = 5;
+static constexpr uint64_t CURRENT_AO_OBSERVER = 6;
+static constexpr uint64_t AUDIO_DEVICES_OBSERVER = 7;
+
+static bool desktopIsKde () {
+    const char* desktop = std::getenv ("XDG_CURRENT_DESKTOP");
+
+    return desktop != nullptr && std::string_view (desktop).find ("KDE") != std::string_view::npos;
+}
 
 // with ab-loop-b unset mpv's own loop restarts the file from 0 instead of going back to A, so an open end is a B
 // past the end of any video
@@ -592,6 +600,15 @@ void GLPlayer::onPropertyChange (const mpv_event& event) const {
 	this->m_frameDuration = fps > 0.0 ? 1.0 / fps : 0.0;
     } else if (event.reply_userdata == TIME_POS_OBSERVER) {
 	this->onTimePosition (*property);
+    } else if (event.reply_userdata == CURRENT_AO_OBSERVER) {
+	this->m_audioDeviceMissing = property->format == MPV_FORMAT_STRING
+	    && std::string_view (*static_cast<char* const*> (property->data)) == "null";
+    } else if (event.reply_userdata == AUDIO_DEVICES_OBSERVER) {
+	if (this->m_audioDeviceMissing) {
+	    const char* command[] = { "ao-reload", nullptr };
+
+	    mpv_command_async (this->m_handle, 0, command);
+	}
     } else if (
 	property->format == MPV_FORMAT_FLAG && std::string_view (property->name) == "eof-reached"
 	&& *static_cast<const int*> (property->data) && !this->m_loop
@@ -1152,6 +1169,7 @@ void GLPlayer::clearTexture () const {
 
 void GLPlayer::init () {
     this->m_fileLoaded = false;
+    this->m_audioDeviceMissing = false;
     this->m_hasFrame = false;
     this->m_firstFrame.reset ();
     this->m_ended = false;
@@ -1191,8 +1209,13 @@ void GLPlayer::init () {
     }
     mpv_set_option_string (this->m_handle, "vo", "libmpv");
     mpv_set_option_string (this->m_handle, "profile", "fast");
+    const bool useDesktopVolume = this->m_audio && desktopIsKde ();
+
     if (!this->m_audio) {
 	mpv_set_option_string (this->m_handle, "aid", "no");
+    } else if (useDesktopVolume) {
+	mpv_set_option_string (this->m_handle, "ao", "pipewire,pulse");
+	mpv_set_option_string (this->m_handle, "audio-fallback-to-null", "yes");
     }
     if (this->m_doWeOwnFramebuffer) {
 	// without the blocking wait in render() a frame would otherwise show up to 50ms early
@@ -1219,6 +1242,11 @@ void GLPlayer::init () {
     // a synchronous get of these blocked the render thread ~200ms while mpv's core thread set up the decoder
     mpv_observe_property (this->m_handle, WIDTH_OBSERVER, "dwidth", MPV_FORMAT_INT64);
     mpv_observe_property (this->m_handle, HEIGHT_OBSERVER, "dheight", MPV_FORMAT_INT64);
+
+    if (useDesktopVolume) {
+	mpv_observe_property (this->m_handle, CURRENT_AO_OBSERVER, "current-ao", MPV_FORMAT_STRING);
+	mpv_observe_property (this->m_handle, AUDIO_DEVICES_OBSERVER, "audio-device-list", MPV_FORMAT_NODE);
+    }
 
     const auto& hwdec = this->getContext ().getApp ().getContext ().settings.render.hwdec;
 
