@@ -30,6 +30,13 @@ cmd_file="$state_dir/$key.cmd"
 
 mkdir -p "$state_dir"
 
+owner_file="$state_dir/$key.owner"
+
+lock_screen() {
+    exec 9>"$state_dir/$key.lock"
+    flock 9
+}
+
 running_pid() {
     [ -f "$pid_file" ] || return 1
     pid=$(cat "$pid_file" 2>/dev/null)
@@ -49,6 +56,39 @@ stop_engine() {
         [ -d "/proc/$pid" ] && kill -9 "$pid" 2>/dev/null
     fi
     rm -f "$pid_file" "$cmd_file" "$state_dir/$key.control"
+}
+
+kwin_scripting() {
+    busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting "$@" >/dev/null 2>&1
+}
+
+raise_desktop() {
+    order_file="$state_dir/$key.order.js"
+    cat >"$order_file" <<'EOF'
+function isPlasmaDesktop(window) {
+    return window.desktopWindow && String(window.resourceClass).indexOf("plasmashell") !== -1;
+}
+
+function raiseDesktop() {
+    workspace.stackingOrder.filter(isPlasmaDesktop).forEach(window => workspace.raiseWindow(window));
+}
+
+workspace.windowAdded.connect(window => {
+    if (window.desktopWindow && !isPlasmaDesktop(window)) {
+        raiseDesktop();
+    }
+});
+
+raiseDesktop();
+EOF
+    kwin_scripting unloadScript s "linux-wallpaperengine-order-$key"
+    kwin_scripting loadScript ss "$order_file" "linux-wallpaperengine-order-$key"
+    kwin_scripting start
+}
+
+drop_desktop_order() {
+    kwin_scripting unloadScript s "linux-wallpaperengine-order-$key"
+    rm -f "$state_dir/$key.order.js"
 }
 
 find_assets() {
@@ -276,20 +316,24 @@ project_folder() {
 
 case "$action" in
     stop)
+        lock_screen
+        owner=${3:-}
+        [ -n "$owner" ] && [ -f "$owner_file" ] && [ "$(cat "$owner_file")" != "$owner" ] && exit 0
         write_background_file
         : >"$state_dir/$key.stopping"
         stop_engine
+        drop_desktop_order
         rm -f "$state_dir/$key.stopping"
         ;;
     guard)
         exec 3<&0
-        setsid "$self" watch "$screen" <&3 >/dev/null 2>&1 &
+        setsid "$self" watch "$screen" "${3:-}" <&3 >/dev/null 2>&1 &
         exec 3<&-
         exec sleep 2147483647
         ;;
     watch)
         cat >/dev/null
-        "$self" stop "$screen"
+        "$self" stop "$screen" "${3:-}"
         ;;
     thumbnail)
         thumbnail "$screen"
@@ -303,6 +347,10 @@ case "$action" in
         volume=${8:-100}
         fade=${9:-true}
         loop=${10:-false}
+        owner=${11:-}
+
+        lock_screen
+        printf '%s' "$owner" >"$owner_file"
 
         if [ -e "$state_dir/$key.stopping" ]; then
             i=0
@@ -326,7 +374,7 @@ case "$action" in
 
         control_file="$state_dir/$key.control"
 
-        set -- --screen-root "$screen" --scaling "$scaling" --control-file "$control_file"
+        set -- --screen-root "$screen" --layer background --scaling "$scaling" --control-file "$control_file"
         [ "$fps" -gt 0 ] 2>/dev/null && set -- "$@" --fps "$fps"
         if [ "$fade" = true ]; then
             set -- "$@" --audio-fade
@@ -349,7 +397,8 @@ case "$action" in
         stop_engine
 
         printf '%s' "$*" >"$cmd_file"
-        setsid "$engine" "$@" --volume "$level" >"$state_dir/$key.log" 2>&1 </dev/null &
+        raise_desktop
+        setsid "$engine" "$@" --volume "$level" >"$state_dir/$key.log" 2>&1 </dev/null 9>&- &
         echo $! >"$pid_file"
         ;;
     *)

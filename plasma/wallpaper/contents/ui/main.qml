@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
 
@@ -16,6 +17,7 @@ WallpaperItem {
     readonly property int volume: root.configuration.Volume
     readonly property bool fade: root.configuration.Fade
     readonly property bool loopCrossfade: root.configuration.LoopCrossfade
+    readonly property string owner: Date.now().toString(36) + Math.random().toString(36).slice(2)
 
     function shellQuote(text) {
         return "'" + String(text).replace(/'/g, "'\\''") + "'";
@@ -32,7 +34,7 @@ WallpaperItem {
         }
         ensureGuard();
         if (root.source === "") {
-            runner.run(root.helper + " stop " + shellQuote(root.screenName));
+            runner.run(root.helper + " stop " + shellQuote(root.screenName) + " " + root.owner);
             return;
         }
         runner.run([
@@ -45,7 +47,8 @@ WallpaperItem {
             shellQuote(localPath(root.assets)),
             String(root.volume),
             root.fade ? "true" : "false",
-            root.loopCrossfade ? "true" : "false"
+            root.loopCrossfade ? "true" : "false",
+            root.owner
         ].join(" "));
     }
 
@@ -56,7 +59,7 @@ WallpaperItem {
             return;
         }
         root.guardStarted = true;
-        guardRunner.connectSource(root.helper + " guard " + shellQuote(root.screenName));
+        guardRunner.connectSource(root.helper + " guard " + shellQuote(root.screenName) + " " + root.owner);
     }
 
     onScreenNameChanged: apply()
@@ -70,7 +73,21 @@ WallpaperItem {
     onLoopCrossfadeChanged: apply()
 
     Component.onCompleted: apply()
-    Component.onDestruction: runner.run(root.helper + " stop " + shellQuote(root.screenName))
+    Component.onDestruction: {
+        if (root.seeThrough && root.Window.window) {
+            root.Window.window.color = "black";
+        }
+        runner.run(root.helper + " stop " + shellQuote(root.screenName) + " " + root.owner);
+    }
+
+    readonly property bool seeThrough: Qt.application.name === "plasmashell" && root.source !== ""
+
+    Binding {
+        target: root.Window.window
+        property: "color"
+        value: "transparent"
+        when: root.seeThrough && root.Window.window !== null
+    }
 
     P5Support.DataSource {
         id: runner
@@ -93,5 +110,6 @@ WallpaperItem {
     Rectangle {
         anchors.fill: parent
         color: "black"
+        visible: !root.seeThrough
     }
 }
