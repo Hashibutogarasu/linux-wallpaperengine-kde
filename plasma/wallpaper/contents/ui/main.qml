@@ -34,7 +34,7 @@ WallpaperItem {
         }
         ensureGuard();
         if (root.source === "") {
-            runner.run(root.helper + " stop " + shellQuote(root.screenName) + " " + root.owner);
+            runner.run(root.helper + " stop " + shellQuote(root.screenName));
             return;
         }
         runner.run([

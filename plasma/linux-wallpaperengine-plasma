@@ -30,8 +30,6 @@ cmd_file="$state_dir/$key.cmd"
 
 mkdir -p "$state_dir"
 
-owner_file="$state_dir/$key.owner"
-
 lock_screen() {
     exec 9>"$state_dir/$key.lock"
     flock 9
@@ -89,6 +87,24 @@ EOF
 drop_desktop_order() {
     kwin_scripting unloadScript s "linux-wallpaperengine-order-$key"
     rm -f "$state_dir/$key.order.js"
+}
+
+still_selected() {
+    LC_ALL=C awk -v want="$(cat "$state_dir/$key.containment" 2>/dev/null)" '
+        /^\[/ { section = $0; next }
+        section ~ /^\[Containments\]\[[0-9]+\]$/ && $0 == "wallpaperplugin=org.linuxwallpaperengine.kde" {
+            if (want == "" || section == "[Containments][" want "]") found = 1
+        }
+        END { exit !found }
+    ' "${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null
+}
+
+launch_engine() {
+    if command -v systemd-run >/dev/null 2>&1 && systemctl --user is-active --quiet graphical-session.target; then
+        exec setsid systemd-run --user --scope --quiet --collect --property=PartOf=graphical-session.target -- "$engine" "$@"
+    fi
+
+    exec setsid "$engine" "$@"
 }
 
 find_assets() {
@@ -316,9 +332,15 @@ project_folder() {
 
 case "$action" in
     stop)
+        if [ -n "${3:-}" ]; then
+            i=0
+            while still_selected; do
+                [ "$i" -lt 30 ] || exit 0
+                sleep 0.1
+                i=$((i + 1))
+            done
+        fi
         lock_screen
-        owner=${3:-}
-        [ -n "$owner" ] && [ -f "$owner_file" ] && [ "$(cat "$owner_file")" != "$owner" ] && exit 0
         write_background_file
         : >"$state_dir/$key.stopping"
         stop_engine
@@ -347,10 +369,8 @@ case "$action" in
         volume=${8:-100}
         fade=${9:-true}
         loop=${10:-false}
-        owner=${11:-}
 
         lock_screen
-        printf '%s' "$owner" >"$owner_file"
 
         if [ -e "$state_dir/$key.stopping" ]; then
             i=0
@@ -388,7 +408,7 @@ case "$action" in
         [ -n "$assets" ] && set -- "$@" --assets-dir "$assets"
         set -- "$@" --bg "$folder"
 
-        if pid=$(running_pid) && [ "$(cat "$cmd_file" 2>/dev/null)" = "$*" ]; then
+        if pid=$(running_pid) && [ "$(cat "$cmd_file" 2>/dev/null)" = "$engine $*" ]; then
             printf 'volume=%s\n' "$level" >"$control_file"
             kill -USR1 "$pid" 2>/dev/null
             exit 0
@@ -396,9 +416,9 @@ case "$action" in
 
         stop_engine
 
-        printf '%s' "$*" >"$cmd_file"
+        printf '%s' "$engine $*" >"$cmd_file"
         raise_desktop
-        setsid "$engine" "$@" --volume "$level" >"$state_dir/$key.log" 2>&1 </dev/null 9>&- &
+        launch_engine "$@" --volume "$level" >"$state_dir/$key.log" 2>&1 </dev/null 9>&- &
         echo $! >"$pid_file"
         ;;
     *)
